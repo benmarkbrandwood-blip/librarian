@@ -249,6 +249,14 @@ def _init_db(db_path: Path) -> sqlite3.Connection:
             content_hash TEXT
         )
     """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS doc_triggers (
+            path TEXT PRIMARY KEY,
+            content_hash TEXT,
+            triggers TEXT,
+            updated_at TEXT
+        )
+    """)
     con.commit()
     return con
 
@@ -411,6 +419,167 @@ def _render_index(
         lines.append("")
 
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Trigger extraction — ask Ollama which source files each doc covers
+# ---------------------------------------------------------------------------
+
+_TRIGGER_SKIP_DIRS = {
+    ".git", "__pycache__", ".venv", "venv", "node_modules",
+    "build", "dist", ".llm_index", "docs",
+}
+_TRIGGER_SOURCE_EXTS = {
+    ".py", ".js", ".ts", ".c", ".h", ".cpp", ".cc",
+    ".go", ".rs", ".toml", ".yaml", ".yml", ".sh",
+}
+_TRIGGER_SYSTEM = (
+    "You are a documentation analyst. "
+    "Reply with file paths only. No explanation. No markdown."
+)
+
+
+def _get_cached_triggers(con: sqlite3.Connection, path: str, content_hash: str) -> str | None:
+    row = con.execute(
+        "SELECT triggers FROM doc_triggers WHERE path=? AND content_hash=?",
+        (path, content_hash),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _cache_triggers(con: sqlite3.Connection, path: str, content_hash: str, triggers: str) -> None:
+    con.execute(
+        "INSERT OR REPLACE INTO doc_triggers VALUES (?,?,?,?)",
+        (path, content_hash, triggers, datetime.now(timezone.utc).isoformat()),
+    )
+    con.commit()
+
+
+def _get_project_source_files(project: ProjectConfig, max_files: int = 80) -> list[str]:
+    """Return relative paths of source code files, excluding docs and generated dirs."""
+    files = []
+    for path in sorted(project.path.rglob("*")):
+        if not path.is_file() or path.suffix not in _TRIGGER_SOURCE_EXTS:
+            continue
+        parts = path.relative_to(project.path).parts
+        if any(p.startswith(".") or p in _TRIGGER_SKIP_DIRS for p in parts):
+            continue
+        files.append(str(path.relative_to(project.path)))
+    return files[:max_files]
+
+
+def _ask_triggers(
+    client: "OllamaClient",
+    doc_name: str,
+    content: str,
+    source_files: list[str],
+) -> list[str] | None:
+    """Ask Ollama which source files a doc covers. Returns paths or None (keep (always))."""
+    file_list = "\n".join(source_files)
+    prompt = (
+        f"Source files in this project:\n{file_list}\n\n"
+        f"Documentation file: {doc_name}\n---\n{content[:2500]}\n---\n\n"
+        "List only the source files from the list above that this documentation "
+        "directly describes or covers. One path per line, exact match only.\n"
+        "If no specific files apply (whole-project doc, process guide, etc.), "
+        "reply with exactly: NONE"
+    )
+    response = client.chat(
+        prompt, system=_TRIGGER_SYSTEM, temperature=0.0, max_tokens=200
+    ).strip()
+
+    if not response or response.upper() == "NONE":
+        return None
+
+    valid = set(source_files)
+    result = []
+    for line in response.splitlines():
+        line = line.strip().lstrip("- `").rstrip("`")
+        if line in valid and line not in result:
+            result.append(line)
+    return result or None
+
+
+def _parse_docs_index_rows(docs_index: Path) -> dict[str, tuple[str, str]]:
+    """Return {doc_name: (type, trigger)} for every row in _docs_index.md."""
+    if not docs_index.exists():
+        return {}
+    rows: dict[str, tuple[str, str]] = {}
+    for line in docs_index.read_text(encoding="utf-8").splitlines():
+        m = re.match(
+            r"^\|\s*([^\|]+\.md)\s*\|\s*([^\|]*?)\s*\|\s*([^\|]*?)\s*\|",
+            line.strip(), re.IGNORECASE,
+        )
+        if m:
+            rows[m.group(1).strip()] = (m.group(2).strip(), m.group(3).strip())
+    return rows
+
+
+def _update_trigger_in_index(docs_index: Path, doc_name: str, new_trigger: str) -> bool:
+    """Replace (always) trigger for doc_name. Returns True if the file changed."""
+    text = docs_index.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"(\|\s*" + re.escape(doc_name) + r"\s*\|[^|]*\|)\s*\(always\)\s*(\|)",
+        re.IGNORECASE,
+    )
+    new_text, count = pattern.subn(
+        lambda m: f"{m.group(1)} {new_trigger} {m.group(2)}", text, count=1
+    )
+    if count:
+        docs_index.write_text(new_text, encoding="utf-8")
+    return bool(count)
+
+
+def _extract_doc_triggers(
+    project: ProjectConfig,
+    client: "OllamaClient",
+    docs_index: Path,
+    md_files: list[Path],
+    con: sqlite3.Connection,
+) -> int:
+    """For docs with (always) trigger, ask Ollama which source files they cover.
+
+    Updates _docs_index.md in place. Returns count of rows updated.
+    Only touches rows where the trigger is still exactly (always) — human-set
+    entries and previously extracted entries are left alone.
+    """
+    rows = _parse_docs_index_rows(docs_index)
+    source_files = _get_project_source_files(project)
+    if not source_files:
+        return 0
+
+    updated = 0
+    for md_file in md_files:
+        name = md_file.name
+        entry = rows.get(name)
+        if not entry:
+            continue
+        _, trigger = entry
+        if trigger.strip().lower() != "(always)":
+            continue  # human-specified or already extracted — leave it
+
+        content = md_file.read_text(encoding="utf-8", errors="replace")
+        h = _file_hash(content)
+
+        cached = _get_cached_triggers(con, str(md_file), h)
+        if cached is not None:
+            # "" means Ollama previously said NONE — keep (always), nothing to do
+            if cached:
+                if _update_trigger_in_index(docs_index, name, cached):
+                    updated += 1
+            continue
+
+        print(f"  mapping triggers for {name}…", flush=True)
+        paths = _ask_triggers(client, name, content, source_files)
+        trigger_str = ", ".join(paths) if paths else ""
+        _cache_triggers(con, str(md_file), h, trigger_str)
+
+        if paths:
+            if _update_trigger_in_index(docs_index, name, trigger_str):
+                print(f"    → {trigger_str}", flush=True)
+                updated += 1
+
+    return updated
 
 
 # ---------------------------------------------------------------------------
@@ -606,6 +775,14 @@ def build_index(
             seen.add(key)
             unique_rules.append(r)
 
+    # Map (always) triggers to specific source files via LLM
+    triggers_updated = _extract_doc_triggers(
+        project, client, docs_index_path, md_files, con
+    )
+
+    # Reload file→doc map after trigger extraction may have updated _docs_index.md
+    file_to_docs = parse_index(docs_index_path)
+
     # Stale flags from latest STATUS.md
     stale_flags = _read_stale_flags(project)
 
@@ -624,6 +801,8 @@ def build_index(
     con.close()
     if annotated_count:
         print(f"  annotated {annotated_count} doc(s) with **Librarian type:**")
+    if triggers_updated:
+        print(f"  mapped triggers for {triggers_updated} doc(s) in docs/_docs_index.md")
     return project.index_md_path
 
 

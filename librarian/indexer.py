@@ -17,9 +17,22 @@ from librarian.summariser import summarise_doc
 
 DocType = Literal["skill", "plan", "reference"]
 
+# Reads the explicit annotation written by --annotate
+_TYPE_ANNOTATION = re.compile(
+    r"^\*\*Librarian type:\*\*\s*(skill|plan|reference)", re.IGNORECASE | re.MULTILINE
+)
+
 # Headings that signal a rules/pitfalls section
 _RULES_HEADINGS = re.compile(
     r"^#{1,4}\s+.*(known limitation|gotcha|warning|do not|pitfall|important note|caveat)",
+    re.IGNORECASE,
+)
+
+# Headings that signal working protocols / good practices in rules_files
+_PROTOCOL_HEADINGS = re.compile(
+    r"^#{1,4}\s+.*(?:convention|best practice|good practice|protocol|workflow|how to|"
+    r"first thing|working habit|working practice|hygiene|preference|architecture principle|"
+    r"key code fact|key fact|working note|development setup)",
     re.IGNORECASE,
 )
 
@@ -39,7 +52,14 @@ _PLAN_ACCEPTANCE = re.compile(r"acceptance criteria", re.IGNORECASE)
 # ---------------------------------------------------------------------------
 
 def classify_doc(name: str, content: str) -> DocType:
-    """Classify a doc as skill, plan, or reference based on its content."""
+    """Classify a doc as skill, plan, or reference.
+
+    Reads the explicit **Librarian type:** annotation first (written by
+    `librarian index --annotate`). Falls back to heuristics when absent.
+    """
+    m = _TYPE_ANNOTATION.search(content)
+    if m:
+        return m.group(1).lower()  # type: ignore[return-value]
     if _PLAN_STATUS.search(content) and (
         _PLAN_ACCEPTANCE.search(content) or _SKILL_STAGES.search(content)
     ):
@@ -47,6 +67,37 @@ def classify_doc(name: str, content: str) -> DocType:
     if _SKILL_CHECKLIST.search(content) or _SKILL_STAGES.search(content):
         return "skill"
     return "reference"
+
+
+def annotate_doc(path: Path, doc_type: DocType, *, overwrite: bool = False) -> bool:
+    """Write **Librarian type:** into a doc after its first heading.
+
+    Returns True if the file was modified, False if already annotated (and
+    overwrite=False) or if no heading was found to anchor the annotation.
+    """
+    content = path.read_text(encoding="utf-8", errors="replace")
+
+    if _TYPE_ANNOTATION.search(content):
+        if not overwrite:
+            return False
+        # Remove existing annotation before re-inserting
+        content = _TYPE_ANNOTATION.sub("", content).lstrip("\n")
+
+    # Find first heading line to insert after
+    lines = content.splitlines(keepends=True)
+    insert_at = None
+    for i, line in enumerate(lines):
+        if line.startswith("#"):
+            insert_at = i + 1
+            break
+
+    if insert_at is None:
+        return False  # no heading — don't touch the file
+
+    annotation = f"\n**Librarian type:** {doc_type}\n"
+    lines.insert(insert_at, annotation)
+    path.write_text("".join(lines), encoding="utf-8")
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -99,6 +150,43 @@ def extract_rules(name: str, content: str) -> list[dict]:
         else:
             i += 1
     return rules
+
+
+def extract_protocols(name: str, content: str) -> list[dict]:
+    """Extract working protocols from positive-pattern headings.
+
+    Used on rules_files (new-project-guide.md, memory.md, etc.) to populate
+    the 'Working protocols' section in INDEX.md.
+    Returns list of {heading, summary, source_doc} dicts.
+    """
+    protocols = []
+    lines = content.splitlines()
+    i = 0
+    while i < len(lines):
+        if _PROTOCOL_HEADINGS.match(lines[i]):
+            heading = lines[i].lstrip("#").strip()
+            body_lines = []
+            j = i + 1
+            while j < len(lines):
+                if lines[j].startswith("#"):
+                    break
+                stripped = lines[j].strip()
+                if stripped:
+                    body_lines.append(stripped)
+                    if len(body_lines) >= 3:  # first 3 non-blank lines
+                        break
+                j += 1
+            summary = " ".join(body_lines)[:160].strip()
+            if summary:
+                protocols.append({
+                    "heading": heading,
+                    "summary": summary,
+                    "source_doc": name,
+                })
+            i = j
+        else:
+            i += 1
+    return protocols
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +292,7 @@ def _render_index(
     plan_docs: list[dict],
     ref_docs: list[dict],
     rules: list[dict],
+    protocols: list[dict],
     recent_commits: list[dict],
     hotspots: list[tuple[str, int]],
     file_to_docs: dict[str, list[str]],
@@ -231,6 +320,19 @@ def _render_index(
     else:
         lines.append("_No rules extracted yet._")
     lines.append("")
+
+    # Working protocols
+    if protocols:
+        lines += ["## Working protocols",
+                  "> Conventions and practices specific to this project. Build this list over time.",
+                  ""]
+        lines.append("| Protocol | Source | Notes |")
+        lines.append("|---|---|---|")
+        for p in protocols[:15]:
+            heading = p["heading"].replace("|", "\\|")[:80]
+            summary = p["summary"].replace("|", "\\|").replace("\n", " ")[:100]
+            lines.append(f"| {heading} | {p['source_doc']} | {summary} |")
+        lines.append("")
 
     # Skill docs
     lines += ["## Skill documents",
@@ -321,8 +423,18 @@ def _extract_plan_status(content: str) -> str:
     return m.group(1).strip() if m else "Active"
 
 
-def build_index(project: ProjectConfig, client: OllamaClient) -> Path:
-    """Scan docs, generate summaries, write INDEX.md. Returns the INDEX.md path."""
+def build_index(
+    project: ProjectConfig,
+    client: OllamaClient,
+    *,
+    annotate: bool = False,
+    reannotate: bool = False,
+) -> Path:
+    """Scan docs, generate summaries, write INDEX.md. Returns the INDEX.md path.
+
+    annotate=True  — write **Librarian type:** into docs that don't have it yet
+    reannotate=True — overwrite existing type annotations with fresh heuristics
+    """
     project.llm_index_path.mkdir(exist_ok=True)
     con = _init_db(project.index_db_path)
 
@@ -341,6 +453,9 @@ def build_index(project: ProjectConfig, client: OllamaClient) -> Path:
         if "archive" not in f.parts and not f.name.startswith("_")
     )
 
+    # Also scan top-level rules_files (CLAUDE.md, memory.md etc.) for rules,
+    # but do NOT classify/summarise them as project docs
+    annotated_count = 0
     skill_docs, plan_docs, ref_docs = [], [], []
     all_rules: list[dict] = []
 
@@ -349,6 +464,15 @@ def build_index(project: ProjectConfig, client: OllamaClient) -> Path:
         name = md_file.name
         h = _file_hash(content)
         doc_type = classify_doc(name, content)
+
+        # Write type annotation into the doc if requested
+        if annotate or reannotate:
+            modified = annotate_doc(md_file, doc_type, overwrite=reannotate)
+            if modified:
+                annotated_count += 1
+                # Re-read content so the hash reflects the new annotation
+                content = md_file.read_text(encoding="utf-8", errors="replace")
+                h = _file_hash(content)
 
         # Try cache first; only call LLM on changed/new files
         summary = _get_cached_summary(con, str(md_file), h)
@@ -371,13 +495,14 @@ def build_index(project: ProjectConfig, client: OllamaClient) -> Path:
         rules = extract_rules(name, content)
         all_rules.extend(rules)
 
-    # Rules from explicit rules_files (CLAUDE.md, memory.md, etc.)
+    # Rules and protocols from explicit rules_files (CLAUDE.md, memory.md, etc.)
+    all_protocols: list[dict] = []
     for rules_file in project.rules_files:
         rf_path = project.path / rules_file
         if rf_path.exists():
             content = rf_path.read_text(encoding="utf-8", errors="replace")
-            rules = extract_rules(rf_path.name, content)
-            all_rules.extend(rules)
+            all_rules.extend(extract_rules(rf_path.name, content))
+            all_protocols.extend(extract_protocols(rf_path.name, content))
 
     # Deduplicate rules by rule_text prefix
     seen: set[str] = set()
@@ -398,23 +523,19 @@ def build_index(project: ProjectConfig, client: OllamaClient) -> Path:
     # Render and write INDEX.md
     index_text = _render_index(
         project, skill_docs, plan_docs, ref_docs,
-        unique_rules, recent_commits, hotspots,
+        unique_rules, all_protocols, recent_commits, hotspots,
         file_to_docs, stale_flags,
     )
 
     project.index_md_path.write_text(index_text, encoding="utf-8")
     con.close()
+    if annotated_count:
+        print(f"  annotated {annotated_count} doc(s) with **Librarian type:**")
     return project.index_md_path
 
 
 def _read_stale_flags(project: ProjectConfig) -> dict[str, str]:
-    """Read doc names flagged ⚠ from STATUS.md."""
-    stale: dict[str, str] = {}
-    if not project.status_md_path.exists():
-        return stale
-    for line in project.status_md_path.read_text().splitlines():
-        # Match table rows with ⚠ marker
-        m = re.search(r"⚠\s+([\w._-]+\.md)", line)
-        if m:
-            stale[m.group(1)] = "⚠ Review"
-    return stale
+    """Read doc stale statuses from flagged_docs.json."""
+    from librarian.staleness import load_flagged_docs
+    flagged = load_flagged_docs(project)
+    return {doc: data["status"] for doc, data in flagged.items()}

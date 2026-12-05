@@ -8,6 +8,7 @@ from pathlib import Path
 from librarian.client import OllamaClient
 from librarian.indexer import build_index
 from librarian.registry import load_registry
+from librarian.staleness import apply_patch, check_docs, draft_update, revert_patch
 from librarian.watcher import install_hook, process_commit
 
 
@@ -53,18 +54,155 @@ def cmd_install_hooks(args: list[str]) -> None:
 
 
 def cmd_index(args: list[str]) -> None:
-    """Scan and index one project: librarian index <ProjectName>."""
-    if not args:
-        print("Usage: librarian index <ProjectName>")
+    """Scan and index projects.
+
+    Usage:
+      librarian index <ProjectName> [--annotate] [--reannotate] [--all]
+
+    --annotate    write **Librarian type:** into docs that don't have it yet
+    --reannotate  overwrite existing type annotations with fresh heuristics
+    --all         index every project in projects.toml
+    """
+    annotate = "--annotate" in args
+    reannotate = "--reannotate" in args
+    do_all = "--all" in args
+    names = [a for a in args if not a.startswith("--")]
+
+    if not names and not do_all:
+        print("Usage: librarian index <ProjectName> [--annotate] [--reannotate] [--all]")
         sys.exit(1)
+
     registry = load_registry(_DEFAULT_PROJECTS)
     client = OllamaClient(config_path=str(_DEFAULT_CONFIG))
+
+    targets = registry.projects if do_all else [registry.get(names[0])]
+
+    for proj in targets:
+        print(f"Indexing {proj.name}…")
+        index_path = build_index(proj, client, annotate=annotate, reannotate=reannotate)
+        tokens = len(index_path.read_text(encoding="utf-8")) // 4
+        print(f"  Done — {tokens} tokens: {index_path}")
+
+
+def cmd_mcp_serve(args: list[str]) -> None:
+    """Start the Librarian MCP server over stdio.
+
+    Usage: librarian mcp-serve
+    Add to Claude's MCP config as: {"command": "/path/to/.venv/bin/librarian-mcp"}
+    """
+    from librarian.mcp_server import main as mcp_main
+    mcp_main()
+
+
+def cmd_check_docs(args: list[str]) -> None:
+    """Run LLM staleness check on ⚠ Review docs.
+
+    Usage: librarian check-docs <ProjectName>
+    """
+    if not args:
+        print("Usage: librarian check-docs <ProjectName>")
+        sys.exit(1)
+
+    registry = load_registry(_DEFAULT_PROJECTS)
     proj = registry.get(args[0])
-    print(f"Indexing {proj.name}…")
-    index_path = build_index(proj, client)
-    text = index_path.read_text(encoding="utf-8")
-    tokens = len(text) // 4
-    print(f"Done — INDEX.md written ({tokens} tokens): {index_path}")
+    client = OllamaClient(config_path=str(_DEFAULT_CONFIG))
+
+    results = check_docs(proj, client)
+    if not results:
+        print(f"[librarian] {proj.name} — no ⚠ Review docs to check")
+        return
+    for r in results:
+        section = r.get("section") or "unknown"
+        reason = r.get("reason") or "—"
+        print(f"  {r['doc_name']} — {r['status']} (section: {section}) — {reason}")
+
+
+def cmd_draft_update(args: list[str]) -> None:
+    """Produce an LLM-rewritten draft for a stale doc.
+
+    Usage: librarian draft-update <ProjectName> <doc_name>
+    """
+    if len(args) < 2:
+        print("Usage: librarian draft-update <ProjectName> <doc_name>")
+        sys.exit(1)
+
+    registry = load_registry(_DEFAULT_PROJECTS)
+    proj = registry.get(args[0])
+    doc_name = args[1]
+    client = OllamaClient(config_path=str(_DEFAULT_CONFIG))
+
+    proposed_path = draft_update(proj, client, doc_name)
+    print(f"[librarian] Draft written: {proposed_path}")
+    diff_path = proposed_path.with_suffix("").with_suffix(".diff")
+    if diff_path.exists():
+        print(f"[librarian] Diff: {diff_path}")
+
+
+def cmd_apply_patch(args: list[str]) -> None:
+    """Apply an LLM-proposed draft to the actual doc.
+
+    Usage: librarian apply-patch <ProjectName> <doc_name>
+    """
+    if len(args) < 2:
+        print("Usage: librarian apply-patch <ProjectName> <doc_name>")
+        sys.exit(1)
+
+    registry = load_registry(_DEFAULT_PROJECTS)
+    proj = registry.get(args[0])
+    doc_name = args[1]
+
+    original_path = apply_patch(proj, doc_name)
+    print(f"[librarian] Patch applied. Original backed up to: {original_path}")
+
+
+def cmd_revert_patch(args: list[str]) -> None:
+    """Revert an applied patch, restoring the original doc.
+
+    Usage: librarian revert-patch <ProjectName> <doc_name>
+    """
+    if len(args) < 2:
+        print("Usage: librarian revert-patch <ProjectName> <doc_name>")
+        sys.exit(1)
+
+    registry = load_registry(_DEFAULT_PROJECTS)
+    proj = registry.get(args[0])
+    doc_name = args[1]
+
+    doc_path = revert_patch(proj, doc_name)
+    print(f"[librarian] Reverted: {doc_path}")
+
+
+def cmd_track_stages(args: list[str]) -> None:
+    """Scan plan docs for open tasks and completed stages.
+
+    Usage: librarian track-stages <ProjectName>
+    """
+    if not args:
+        print("Usage: librarian track-stages <ProjectName>")
+        sys.exit(1)
+
+    registry = load_registry(_DEFAULT_PROJECTS)
+    proj = registry.get(args[0])
+
+    from librarian.stage_tracker import scan_plan_docs
+    result = scan_plan_docs(proj)
+
+    open_tasks = result["open_tasks"]
+    complete_stages = result["complete_stages"]
+
+    if not open_tasks and not complete_stages:
+        print(f"[librarian] {proj.name} — no staged plan docs found")
+        return
+
+    if open_tasks:
+        print(f"[librarian] {proj.name} — open tasks:")
+        for task in open_tasks:
+            print(f"  Stage {task['stage']} ({task['doc']}): {task['task']}")
+
+    if complete_stages:
+        print(f"[librarian] {proj.name} — stages ready to advance:")
+        for item in complete_stages:
+            print(f"  {item['doc']} — Stage {item['stage']} complete")
 
 
 def cmd_post_commit(args: list[str]) -> None:
@@ -89,7 +227,7 @@ def main() -> None:
     args = sys.argv[1:]
     if not args:
         print("Usage: librarian <command> [args]")
-        print("Commands: status, install-hooks, post-commit")
+        print("Commands: status, install-hooks, index, post-commit, check-docs, draft-update, apply-patch, revert-patch, track-stages")
         sys.exit(1)
 
     command = args[0]
@@ -100,6 +238,12 @@ def main() -> None:
         "install-hooks": cmd_install_hooks,
         "index": cmd_index,
         "post-commit": cmd_post_commit,
+        "check-docs": cmd_check_docs,
+        "draft-update": cmd_draft_update,
+        "apply-patch": cmd_apply_patch,
+        "revert-patch": cmd_revert_patch,
+        "mcp-serve": cmd_mcp_serve,
+        "track-stages": cmd_track_stages,
     }
 
     if command in commands:

@@ -1,0 +1,19 @@
+[ollama]
+base_url = "http://localhost:11434"
+chat_model = "qwen3:4b-instruct"
+large_model = "llama3.1:8b"       # used only for initial doc-to-code mapping setup
+embed_model = "nomic-embed-text"
+timeout_s = 60
+
+[index]
+max_index_tokens = 3000           # split into sub-indexes above this
+chunk_size_tokens = 400           # for plain text; markdown splits by heading
+chunk_overlap = 40
+summary_temperature = 0.1
+hotspot_count = 8                 # number of most-changed files to list in INDEX.md
+recent_days = 14                  # days of git history shown in STATUS.md
+
+[paths]
+index_dir = ".llm_index"
+patches_dir = ".llm_index/patches"
+projects_config = "config/projects.toml"

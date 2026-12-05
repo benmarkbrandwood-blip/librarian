@@ -9,7 +9,7 @@ from pathlib import Path
 
 from librarian.doc_mapper import parse_index, find_stale_docs
 from librarian.registry import ProjectConfig
-from librarian.staleness import flag_doc, load_flagged_docs
+from librarian.staleness import flag_doc, load_flagged_docs, save_flagged_docs
 
 
 _EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -75,6 +75,22 @@ def process_commit(project: ProjectConfig, commit_hash: str) -> dict:
     # Update flagged_docs.json for each newly-stale doc
     for doc_name, triggering_files in stale.items():
         flag_doc(project, doc_name, commit_hash, triggering_files)
+
+    # Clear stale flags for any doc that was itself committed — editing the doc
+    # signals it has been reviewed and updated.
+    docs_prefix = project.docs_dir.rstrip("/") + "/"
+    edited_docs = {
+        Path(f).name
+        for f in changed_files
+        if f.startswith(docs_prefix) and f.endswith(".md")
+    }
+    if edited_docs:
+        flagged = load_flagged_docs(project)
+        cleared = [d for d in edited_docs if d in flagged]
+        for doc_name in cleared:
+            del flagged[doc_name]
+        if cleared:
+            save_flagged_docs(project, flagged)
 
     _regenerate_status_md(project)
     return entry

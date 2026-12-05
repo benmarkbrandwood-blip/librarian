@@ -10,13 +10,14 @@ from kivy.uix.label import Label
 
 
 class ProjectCard(BoxLayout):
-    """Displays project name, stale count, doc count and an Index button."""
+    """Displays project name, stale count, doc count, Index and Remove buttons."""
 
     def __init__(
         self,
         summary: dict,
         on_select: Callable[[str], None],
         on_index: Callable[[str, Callable], None],
+        on_remove: Callable[[str], None],
         **kwargs,
     ):
         super().__init__(orientation="horizontal", size_hint=(1, None),
@@ -24,6 +25,7 @@ class ProjectCard(BoxLayout):
         self._name = summary["name"]
         self._on_select = on_select
         self._on_index = on_index
+        self._on_remove = on_remove
 
         stale = summary["stale"]
         docs = summary["docs"]
@@ -38,7 +40,7 @@ class ProjectCard(BoxLayout):
         name_btn = Button(
             text=f"[b]{self._name}[/b]  {watching}",
             markup=True,
-            size_hint=(0.44, 1),
+            size_hint=(0.40, 1),
             halign="left",
             background_color=(0.15, 0.15, 0.2, 1),
         )
@@ -48,7 +50,7 @@ class ProjectCard(BoxLayout):
         info = Label(
             text=f"{stale_text}\n[color=aaaaaa]{docs} docs  {last_str}[/color]",
             markup=True,
-            size_hint=(0.4, 1),
+            size_hint=(0.36, 1),
             halign="left",
             font_size="11sp",
         )
@@ -56,12 +58,21 @@ class ProjectCard(BoxLayout):
 
         self._index_btn = Button(
             text="Index",
-            size_hint=(0.16, 1),
+            size_hint=(0.13, 1),
             font_size="10sp",
             background_color=(0.2, 0.3, 0.5, 1),
         )
         self._index_btn.bind(on_release=self._index_pressed)
         self.add_widget(self._index_btn)
+
+        remove_btn = Button(
+            text="✕",
+            size_hint=(0.11, 1),
+            font_size="12sp",
+            background_color=(0.5, 0.15, 0.15, 1),
+        )
+        remove_btn.bind(on_release=self._remove_pressed)
+        self.add_widget(remove_btn)
 
     def _pressed(self, *_):
         self._on_select(self._name)
@@ -74,3 +85,6 @@ class ProjectCard(BoxLayout):
     def _index_done(self):
         self._index_btn.disabled = False
         self._index_btn.text = "Index"
+
+    def _remove_pressed(self, *_):
+        self._on_remove(self._name)

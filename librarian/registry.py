@@ -91,6 +91,38 @@ def register_project(
         f.write(prefix + block)
 
 
+def unregister_project(projects_toml: str | Path, name: str) -> None:
+    """Remove the [[project]] block for *name* from projects.toml.
+
+    Does not touch any files inside the project directory.
+    Raises ValueError if the project is not found.
+    """
+    import re
+
+    toml_path = Path(projects_toml)
+    if not toml_path.exists():
+        raise FileNotFoundError(f"Projects config not found: {toml_path}")
+
+    text = toml_path.read_text(encoding="utf-8")
+    matches = list(re.finditer(r'\[\[project\]\]', text))
+    if not matches:
+        raise ValueError(f"Project '{name}' not found in {toml_path}")
+
+    header = text[:matches[0].start()]
+    blocks = []
+    for i, m in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        blocks.append(text[m.start():end])
+
+    target = f'name = "{name}"'
+    new_blocks = [b for b in blocks if target not in b]
+    if len(new_blocks) == len(blocks):
+        raise ValueError(f"Project '{name}' not found in {toml_path}")
+
+    new_text = (header + "".join(new_blocks)).rstrip() + "\n"
+    toml_path.write_text(new_text, encoding="utf-8")
+
+
 def load_registry(projects_toml: str | Path) -> Registry:
     path = Path(projects_toml)
     if not path.exists():

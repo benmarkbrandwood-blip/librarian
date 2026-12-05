@@ -4,7 +4,7 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from librarian.registry import load_registry, register_project, ProjectConfig
+from librarian.registry import load_registry, register_project, unregister_project, ProjectConfig
 
 
 def _write_toml(path: Path, content: str) -> None:
@@ -142,6 +142,44 @@ def test_register_project_creates_parent_dirs(tmp_path):
     toml_path = tmp_path / "nested" / "config" / "projects.toml"
     register_project(toml_path, "Alpha", tmp_path)
     assert toml_path.exists()
+
+
+# ---------------------------------------------------------------------------
+# unregister_project
+# ---------------------------------------------------------------------------
+
+def test_unregister_project_removes_block(tmp_path, fixture_project_path):
+    toml_path = tmp_path / "projects.toml"
+    register_project(toml_path, "Alpha", fixture_project_path)
+    register_project(toml_path, "Beta", fixture_project_path)
+    unregister_project(toml_path, "Alpha")
+    content = toml_path.read_text(encoding="utf-8")
+    assert 'name = "Alpha"' not in content
+    assert 'name = "Beta"' in content
+
+
+def test_unregister_project_toml_stays_valid(tmp_path, fixture_project_path):
+    toml_path = tmp_path / "projects.toml"
+    register_project(toml_path, "Alpha", fixture_project_path)
+    register_project(toml_path, "Beta", fixture_project_path)
+    unregister_project(toml_path, "Alpha")
+    registry = load_registry(toml_path)
+    assert registry.names() == ["Beta"]
+
+
+def test_unregister_project_last_entry(tmp_path, fixture_project_path):
+    toml_path = tmp_path / "projects.toml"
+    register_project(toml_path, "OnlyOne", fixture_project_path)
+    unregister_project(toml_path, "OnlyOne")
+    content = toml_path.read_text(encoding="utf-8")
+    assert 'name = "OnlyOne"' not in content
+
+
+def test_unregister_project_raises_if_not_found(tmp_path, fixture_project_path):
+    toml_path = tmp_path / "projects.toml"
+    register_project(toml_path, "Alpha", fixture_project_path)
+    with pytest.raises(ValueError, match="not found"):
+        unregister_project(toml_path, "Ghost")
 
 
 def test_get_unknown_project(fixture_project_path, tmp_path):

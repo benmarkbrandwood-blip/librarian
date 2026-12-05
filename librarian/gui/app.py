@@ -31,10 +31,12 @@ _POLL_INTERVAL = 30  # seconds
 
 
 class DashboardLayout(BoxLayout):
-    def __init__(self, registry: Registry, ollama_client: OllamaClient, **kwargs):
+    def __init__(self, registry: Registry, ollama_client: OllamaClient,
+                 on_remove=None, **kwargs):
         super().__init__(orientation="vertical", **kwargs)
         self.registry = registry
         self._ollama = ollama_client
+        self._on_remove_project = on_remove or (lambda name: None)
 
         # Header bar
         header = BoxLayout(orientation="horizontal", size_hint=(1, None), height=36,
@@ -130,6 +132,7 @@ class DashboardLayout(BoxLayout):
                 summary=summary,
                 on_select=self._on_project_select,
                 on_index=self._on_project_index,
+                on_remove=self._on_remove_project,
             )
             self._card_box.add_widget(card)
         if not self.registry.projects:
@@ -207,6 +210,7 @@ class LibrarianApp(App):
         self._layout = DashboardLayout(
             registry=self._registry,
             ollama_client=self._ollama_client,
+            on_remove=self._show_remove_dialog,
         )
         Clock.schedule_interval(self._layout.refresh, _POLL_INTERVAL)
         Window.bind(on_dropfile=self._on_drop)
@@ -313,7 +317,57 @@ class LibrarianApp(App):
         apply_scaffold(folder, name)
         register_project(self._projects_toml, name, folder)
 
-        # Reload registry and refresh UI
+        self._registry = load_registry(self._projects_toml)
+        self._layout.registry = self._registry
+        self._layout.refresh()
+
+    # ------------------------------------------------------------------
+    # Remove project
+    # ------------------------------------------------------------------
+
+    def _show_remove_dialog(self, proj_name: str) -> None:
+        content = BoxLayout(orientation="vertical", padding=12, spacing=10)
+        content.add_widget(Label(
+            text=(
+                f"Remove [b]{proj_name}[/b] from Librarian?\n\n"
+                "This only removes it from the registry.\n"
+                "No files will be deleted."
+            ),
+            markup=True,
+            size_hint=(1, 1),
+            halign="center",
+            valign="middle",
+        ))
+
+        popup = Popup(
+            title="Remove Project",
+            content=content,
+            size_hint=(0.5, None),
+            height=220,
+        )
+
+        btn_row = BoxLayout(orientation="horizontal", size_hint=(1, None), height=40, spacing=8)
+
+        def on_confirm(_):
+            popup.dismiss()
+            self._do_remove_project(proj_name)
+
+        remove_btn = Button(text="Remove", background_color=(0.6, 0.15, 0.15, 1))
+        remove_btn.bind(on_release=on_confirm)
+        cancel_btn = Button(text="Cancel")
+        cancel_btn.bind(on_release=lambda _: popup.dismiss())
+
+        btn_row.add_widget(remove_btn)
+        btn_row.add_widget(cancel_btn)
+        content.add_widget(btn_row)
+
+        popup.open()
+
+    def _do_remove_project(self, proj_name: str) -> None:
+        from librarian.registry import unregister_project, load_registry
+
+        unregister_project(self._projects_toml, proj_name)
+
         self._registry = load_registry(self._projects_toml)
         self._layout.registry = self._registry
         self._layout.refresh()

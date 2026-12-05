@@ -346,6 +346,106 @@ def cmd_add_project(args: list[str]) -> None:
     print(f"  3. Edit CLAUDE.md with project-specific constraints")
 
 
+_WATCH_SERVICE = """\
+[Unit]
+Description=Librarian — nightly index and stale-doc review for all watched projects
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory={librarian_root}
+ExecStart={librarian_bin} index --all
+StandardOutput=journal
+StandardError=journal
+"""
+
+_WATCH_TIMER = """\
+[Unit]
+Description=Librarian nightly index — reviews all watched projects for stale docs
+
+[Timer]
+OnCalendar=*-*-* {hour:02d}:00:00 UTC
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def cmd_install_watch(args: list[str]) -> None:
+    """Install a systemd user timer that re-indexes all watched projects nightly.
+
+    Usage: librarian install-watch [--hour N]
+
+    --hour N   UTC hour to run (default: 2, i.e. 02:00 UTC)
+    """
+    import subprocess
+
+    hour = 2
+    if "--hour" in args:
+        idx = args.index("--hour")
+        try:
+            hour = int(args[idx + 1])
+        except (IndexError, ValueError):
+            print("Error: --hour requires an integer argument")
+            sys.exit(1)
+
+    librarian_bin = str(_LIBRARIAN_ROOT / ".venv" / "bin" / "librarian")
+    systemd_dir = Path.home() / ".config" / "systemd" / "user"
+    systemd_dir.mkdir(parents=True, exist_ok=True)
+
+    service_path = systemd_dir / "librarian-watch.service"
+    timer_path   = systemd_dir / "librarian-watch.timer"
+
+    service_path.write_text(
+        _WATCH_SERVICE.format(librarian_root=str(_LIBRARIAN_ROOT), librarian_bin=librarian_bin),
+        encoding="utf-8",
+    )
+    timer_path.write_text(
+        _WATCH_TIMER.format(hour=hour),
+        encoding="utf-8",
+    )
+    print(f"  wrote {service_path}")
+    print(f"  wrote {timer_path}")
+
+    for cmd in [
+        ["systemctl", "--user", "daemon-reload"],
+        ["systemctl", "--user", "enable", "--now", "librarian-watch.timer"],
+    ]:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            print(f"  ERROR running {' '.join(cmd)}:\n{result.stderr.strip()}")
+            sys.exit(1)
+
+    print(f"[librarian] watch timer installed — runs nightly at {hour:02d}:00 UTC")
+    print("  Next fire: run 'systemctl --user list-timers librarian-watch.timer' to check")
+
+
+def cmd_uninstall_watch(args: list[str]) -> None:
+    """Remove the Librarian systemd watch timer.
+
+    Usage: librarian uninstall-watch
+    """
+    import subprocess
+
+    systemd_dir = Path.home() / ".config" / "systemd" / "user"
+    for cmd in [
+        ["systemctl", "--user", "disable", "--now", "librarian-watch.timer"],
+    ]:
+        subprocess.run(cmd, capture_output=True)  # ignore errors if not installed
+
+    for name in ("librarian-watch.service", "librarian-watch.timer"):
+        path = systemd_dir / name
+        if path.exists():
+            path.unlink()
+            print(f"  removed {path}")
+
+    subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
+    print("[librarian] watch timer uninstalled")
+
+
 def cmd_init(args: list[str]) -> None:
     """Global setup: check Ollama, create projects.toml if missing.
 
@@ -401,9 +501,9 @@ def main() -> None:
     args = sys.argv[1:]
     if not args:
         print("Usage: librarian <command> [args]")
-        print("Commands: status, init, doctor, add-project, install-hooks, index,")
-        print("          post-commit, check-docs, draft-update, apply-patch,")
-        print("          revert-patch, track-stages, mcp-serve, dashboard")
+        print("Commands: status, init, doctor, add-project, install-hooks, install-watch,")
+        print("          uninstall-watch, index, post-commit, check-docs, draft-update,")
+        print("          apply-patch, revert-patch, track-stages, mcp-serve, dashboard")
         sys.exit(1)
 
     command = args[0]
@@ -415,6 +515,8 @@ def main() -> None:
         "doctor": cmd_doctor,
         "add-project": cmd_add_project,
         "install-hooks": cmd_install_hooks,
+        "install-watch": cmd_install_watch,
+        "uninstall-watch": cmd_uninstall_watch,
         "index": cmd_index,
         "post-commit": cmd_post_commit,
         "check-docs": cmd_check_docs,

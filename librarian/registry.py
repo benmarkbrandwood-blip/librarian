@@ -57,6 +57,40 @@ class Registry:
         return [p.name for p in self.projects]
 
 
+def register_project(
+    projects_toml: str | Path,
+    name: str,
+    path: Path,
+    docs_dir: str = "docs",
+) -> None:
+    """Append a [[project]] entry to projects.toml.
+
+    Creates the file (with a header comment) if it doesn't exist.
+    Raises ValueError if a project with that name is already present.
+    """
+    toml_path = Path(projects_toml)
+    toml_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if toml_path.exists():
+        existing = toml_path.read_text(encoding="utf-8")
+        if f'name = "{name}"' in existing:
+            raise ValueError(f"Project '{name}' is already registered in {toml_path}")
+        prefix = ""
+    else:
+        prefix = "# Librarian project registry\n\n"
+
+    block = (
+        f"\n[[project]]\n"
+        f'name = "{name}"\n'
+        f'path = "{path}"\n'
+        f'docs_dir = "{docs_dir}"\n'
+        f'watch = true\n'
+    )
+
+    with open(toml_path, "a", encoding="utf-8") as f:
+        f.write(prefix + block)
+
+
 def load_registry(projects_toml: str | Path) -> Registry:
     path = Path(projects_toml)
     if not path.exists():

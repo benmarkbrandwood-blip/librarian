@@ -97,7 +97,7 @@ def cmd_dashboard(args: list[str]) -> None:
         sys.exit(1)
 
     registry = load_registry(_DEFAULT_PROJECTS)
-    run_dashboard(registry)
+    run_dashboard(registry, projects_toml=_DEFAULT_PROJECTS)
 
 
 def cmd_mcp_serve(args: list[str]) -> None:
@@ -332,11 +332,17 @@ def cmd_add_project(args: list[str]) -> None:
     for path in result["created"]:
         print(f"    {path.relative_to(project_path)}")
 
+    from librarian.registry import register_project
+    try:
+        register_project(_DEFAULT_PROJECTS, project_name, project_path, docs_dir)
+        print(f"\n  Registered '{project_name}' in {_DEFAULT_PROJECTS}")
+    except ValueError as e:
+        print(f"\n  Note: {e}")
+
     print(f"\n[librarian] Next steps:")
-    print(f"  1. Add '{project_name}' to config/projects.toml")
-    print(f"  2. librarian install-hooks {project_name}")
-    print(f"  3. librarian index {project_name}")
-    print(f"  4. Edit CLAUDE.md with project-specific constraints")
+    print(f"  1. librarian install-hooks {project_name}")
+    print(f"  2. librarian index {project_name}")
+    print(f"  3. Edit CLAUDE.md with project-specific constraints")
 
 
 def cmd_init(args: list[str]) -> None:

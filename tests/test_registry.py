@@ -4,7 +4,7 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from librarian.registry import load_registry, ProjectConfig
+from librarian.registry import load_registry, register_project, ProjectConfig
 
 
 def _write_toml(path: Path, content: str) -> None:
@@ -87,6 +87,61 @@ path = "/nonexistent/path/that/does/not/exist"
 """)
     with pytest.raises(ValueError, match="does not exist"):
         load_registry(toml_path)
+
+
+# ---------------------------------------------------------------------------
+# register_project
+# ---------------------------------------------------------------------------
+
+def test_register_project_creates_file(tmp_path):
+    toml_path = tmp_path / "projects.toml"
+    register_project(toml_path, "Alpha", tmp_path)
+    assert toml_path.exists()
+    content = toml_path.read_text(encoding="utf-8")
+    assert 'name = "Alpha"' in content
+    assert f'path = "{tmp_path}"' in content
+    assert 'docs_dir = "docs"' in content
+    assert 'watch = true' in content
+
+
+def test_register_project_appends_to_existing(tmp_path, fixture_project_path):
+    toml_path = tmp_path / "projects.toml"
+    toml_path.write_text(
+        f'[[project]]\nname = "Existing"\npath = "{fixture_project_path}"\n',
+        encoding="utf-8",
+    )
+    register_project(toml_path, "NewProj", tmp_path)
+    content = toml_path.read_text(encoding="utf-8")
+    assert 'name = "Existing"' in content
+    assert 'name = "NewProj"' in content
+
+
+def test_register_project_raises_on_duplicate(tmp_path):
+    toml_path = tmp_path / "projects.toml"
+    register_project(toml_path, "Alpha", tmp_path)
+    with pytest.raises(ValueError, match="already registered"):
+        register_project(toml_path, "Alpha", tmp_path)
+
+
+def test_register_project_custom_docs_dir(tmp_path):
+    toml_path = tmp_path / "projects.toml"
+    register_project(toml_path, "MyProj", tmp_path, docs_dir="documentation")
+    content = toml_path.read_text(encoding="utf-8")
+    assert 'docs_dir = "documentation"' in content
+
+
+def test_register_project_written_toml_is_valid(tmp_path, fixture_project_path):
+    toml_path = tmp_path / "projects.toml"
+    register_project(toml_path, "ValidProj", fixture_project_path)
+    # Should parse back cleanly via load_registry
+    registry = load_registry(toml_path)
+    assert "ValidProj" in registry.names()
+
+
+def test_register_project_creates_parent_dirs(tmp_path):
+    toml_path = tmp_path / "nested" / "config" / "projects.toml"
+    register_project(toml_path, "Alpha", tmp_path)
+    assert toml_path.exists()
 
 
 def test_get_unknown_project(fixture_project_path, tmp_path):

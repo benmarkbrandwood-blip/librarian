@@ -11,9 +11,13 @@ os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
 
 from kivy.app import App
 from kivy.clock import Clock
+from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.button import Button
 from kivy.uix.label import Label
+from kivy.uix.popup import Popup
 from kivy.uix.scrollview import ScrollView
+from kivy.uix.textinput import TextInput
 
 from librarian.gui.data import activity_feed, project_summary
 from librarian.gui.project_card import ProjectCard
@@ -29,7 +33,7 @@ class DashboardLayout(BoxLayout):
         super().__init__(orientation="horizontal", **kwargs)
         self.registry = registry
 
-        # Left panel — project cards
+        # Left panel — project cards + drop hint
         left = BoxLayout(orientation="vertical", size_hint=(0.35, 1), padding=8, spacing=6)
         left.add_widget(Label(
             text="[b]Projects[/b]",
@@ -45,6 +49,15 @@ class DashboardLayout(BoxLayout):
         self._card_box.bind(minimum_height=self._card_box.setter("height"))
         self._card_scroll.add_widget(self._card_box)
         left.add_widget(self._card_scroll)
+
+        left.add_widget(Label(
+            text="[color=666666]Drop a folder here to add a project[/color]",
+            markup=True,
+            size_hint=(1, None),
+            height=24,
+            halign="center",
+            font_size="11sp",
+        ))
         self.add_widget(left)
 
         # Right panel — detail + activity feed
@@ -84,7 +97,7 @@ class DashboardLayout(BoxLayout):
             self._card_box.add_widget(card)
         if not self.registry.projects:
             self._card_box.add_widget(Label(
-                text="No projects registered.\nRun: librarian add-project <path>",
+                text="No projects yet.\nDrop a folder to get started.",
                 size_hint=(1, None),
                 height=60,
                 halign="center",
@@ -125,16 +138,124 @@ class DashboardLayout(BoxLayout):
 
 
 class LibrarianApp(App):
-    def __init__(self, registry: Registry, **kwargs):
+    def __init__(self, registry: Registry, projects_toml: Path, **kwargs):
         super().__init__(**kwargs)
         self._registry = registry
+        self._projects_toml = projects_toml
 
     def build(self):
         self.title = "Librarian Dashboard"
         self._layout = DashboardLayout(registry=self._registry)
         Clock.schedule_interval(self._layout.refresh, _POLL_INTERVAL)
+        Window.bind(on_dropfile=self._on_drop)
         return self._layout
 
+    # ------------------------------------------------------------------
+    # Drag-and-drop
+    # ------------------------------------------------------------------
 
-def run_dashboard(registry: Registry) -> None:
-    LibrarianApp(registry=registry).run()
+    def _on_drop(self, _window, raw_path):
+        path_str = raw_path.decode("utf-8", errors="replace") if isinstance(raw_path, bytes) else raw_path
+        folder = Path(path_str)
+        if folder.is_dir():
+            self._show_add_dialog(folder)
+
+    def _show_add_dialog(self, folder: Path) -> None:
+        from librarian.scaffolding import scaffold_plan
+
+        plan = scaffold_plan(folder)
+
+        content = BoxLayout(orientation="vertical", padding=12, spacing=8)
+
+        content.add_widget(Label(
+            text=f"[b]Add project[/b]\n{folder}",
+            markup=True,
+            size_hint=(1, None),
+            height=48,
+            halign="left",
+            font_size="12sp",
+        ))
+
+        # Editable project name
+        name_row = BoxLayout(orientation="horizontal", size_hint=(1, None), height=36, spacing=6)
+        name_row.add_widget(Label(text="Name:", size_hint=(0.2, 1)))
+        name_input = TextInput(
+            text=folder.name,
+            multiline=False,
+            size_hint=(0.8, 1),
+        )
+        name_row.add_widget(name_input)
+        content.add_widget(name_row)
+
+        # Plan summary
+        plan_lines = []
+        for dest, _ in plan["to_create"]:
+            plan_lines.append(f"  + {dest.relative_to(folder)}")
+        for dest, reason in plan["to_skip"]:
+            plan_lines.append(f"  skip {dest.relative_to(folder)}  ({reason})")
+        plan_text = "\n".join(plan_lines) if plan_lines else "  (nothing to create)"
+
+        content.add_widget(Label(
+            text=plan_text,
+            size_hint=(1, None),
+            height=max(60, len(plan_lines) * 22 + 8),
+            halign="left",
+            font_size="11sp",
+            font_name="RobotoMono-Regular",
+        ))
+
+        self._status_label = Label(
+            text="",
+            size_hint=(1, None),
+            height=24,
+            halign="left",
+            font_size="11sp",
+            markup=True,
+        )
+        content.add_widget(self._status_label)
+
+        btn_row = BoxLayout(orientation="horizontal", size_hint=(1, None), height=40, spacing=8)
+        popup = Popup(
+            title="Add Project",
+            content=content,
+            size_hint=(0.65, None),
+            height=320 + max(60, len(plan_lines) * 22),
+        )
+
+        def on_add(_):
+            name = name_input.text.strip()
+            if not name:
+                self._status_label.text = "[color=ff4444]Name cannot be empty.[/color]"
+                return
+            try:
+                self._do_add_project(folder, name)
+                popup.dismiss()
+            except ValueError as e:
+                self._status_label.text = f"[color=ff4444]{e}[/color]"
+
+        add_btn = Button(text="Add Project", background_color=(0.2, 0.6, 0.3, 1))
+        add_btn.bind(on_release=on_add)
+        cancel_btn = Button(text="Cancel")
+        cancel_btn.bind(on_release=lambda _: popup.dismiss())
+
+        btn_row.add_widget(add_btn)
+        btn_row.add_widget(cancel_btn)
+        content.add_widget(btn_row)
+
+        popup.open()
+
+    def _do_add_project(self, folder: Path, name: str) -> None:
+        from librarian.scaffolding import apply_scaffold
+        from librarian.registry import register_project, load_registry
+
+        apply_scaffold(folder, name)
+        register_project(self._projects_toml, name, folder)
+
+        # Reload registry and refresh UI
+        self._registry = load_registry(self._projects_toml)
+        self._layout.registry = self._registry
+        self._layout.refresh()
+
+
+def run_dashboard(registry: Registry, projects_toml: Path) -> None:
+    LibrarianApp(registry=registry, projects_toml=projects_toml).run()

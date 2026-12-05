@@ -1,4 +1,4 @@
-"""DetailPane — shows the STATUS.md for the selected project."""
+"""DetailPane — structured project detail view."""
 
 from __future__ import annotations
 
@@ -7,40 +7,137 @@ from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
 
 from librarian.registry import ProjectConfig
+from librarian.staleness import load_flagged_docs
+
+
+_STATUS_COLORS = {
+    "⚠⚠ Likely stale": "ff4444",
+    "⚠ Review":        "ffaa33",
+}
+_SECTION_BG = (0.12, 0.12, 0.16, 1)
 
 
 class DetailPane(BoxLayout):
     def __init__(self, **kwargs):
-        super().__init__(orientation="vertical", **kwargs)
+        super().__init__(orientation="vertical", padding=(8, 4), spacing=6, **kwargs)
         self._header = Label(
             text="[b]Select a project[/b]",
             markup=True,
             size_hint=(1, None),
-            height=32,
+            height=28,
             halign="left",
         )
         self.add_widget(self._header)
 
+        # Stale-docs section (fixed height, rebuilt on each project selection)
+        self._stale_box = BoxLayout(
+            orientation="vertical",
+            size_hint=(1, None),
+            spacing=2,
+        )
+        self._stale_box.bind(minimum_height=self._stale_box.setter("height"))
+        self.add_widget(self._stale_box)
+
+        # Scrollable lower section: open tasks + recent commits from STATUS.md
         scroll = ScrollView(size_hint=(1, 1))
-        self._content = Label(
+        self._status_text = Label(
             text="",
             markup=False,
             size_hint=(1, None),
             halign="left",
             valign="top",
-            font_size="12sp",
+            font_size="11sp",
             font_name="RobotoMono-Regular",
-            padding=(8, 4),
+            padding=(4, 4),
         )
-        self._content.bind(texture_size=self._content.setter("size"))
-        scroll.add_widget(self._content)
+        self._status_text.bind(texture_size=self._status_text.setter("size"))
+        scroll.add_widget(self._status_text)
         self.add_widget(scroll)
 
     def show_project(self, proj: ProjectConfig) -> None:
-        self._header.text = f"[b]{proj.name}[/b] — STATUS.md"
+        flagged = load_flagged_docs(proj)
+
+        stale_count = len(flagged)
+        self._header.text = (
+            f"[b]{proj.name}[/b]  —  "
+            + (f"[color=ff4444]{stale_count} stale[/color]" if stale_count
+               else "[color=44cc44]no stale docs[/color]")
+        )
+
+        self._stale_box.clear_widgets()
+        if flagged:
+            self._stale_box.add_widget(Label(
+                text="[b]Stale docs[/b]",
+                markup=True,
+                size_hint=(1, None),
+                height=22,
+                halign="left",
+                font_size="11sp",
+            ))
+            for doc_name, data in flagged.items():
+                self._stale_box.add_widget(self._make_stale_row(doc_name, data))
+
+        # Strip the flagged-docs table from STATUS.md — we render that above.
+        # Keep open tasks and recent commits.
         status_path = proj.status_md_path
         if status_path.exists():
-            text = status_path.read_text(encoding="utf-8")
+            text = _strip_flagged_section(status_path.read_text(encoding="utf-8"))
         else:
-            text = "_No STATUS.md yet. Run: librarian index " + proj.name + "_"
-        self._content.text = text
+            text = f"No STATUS.md yet — run: librarian index {proj.name}"
+        self._status_text.text = text
+
+    def _make_stale_row(self, doc_name: str, data: dict) -> BoxLayout:
+        status = data.get("status", "⚠ Review")
+        reason = (data.get("reason") or "").strip()
+        section = (data.get("affected_section") or "").strip()
+        color = _STATUS_COLORS.get(status, "ffaa33")
+
+        row = BoxLayout(
+            orientation="vertical",
+            size_hint=(1, None),
+            padding=(6, 2),
+            spacing=1,
+        )
+
+        name_text = f"[color={color}]{status}[/color]  [b]{doc_name}[/b]"
+        if section and section not in ("unknown", "—"):
+            name_text += f"  [color=888888]({section})[/color]"
+
+        name_lbl = Label(
+            text=name_text,
+            markup=True,
+            size_hint=(1, None),
+            height=22,
+            halign="left",
+            font_size="12sp",
+        )
+        row.add_widget(name_lbl)
+
+        if reason:
+            reason_lbl = Label(
+                text=f"[color=aaaaaa]{reason[:120]}[/color]",
+                markup=True,
+                size_hint=(1, None),
+                height=18,
+                halign="left",
+                font_size="10sp",
+            )
+            row.add_widget(reason_lbl)
+
+        row.height = 24 + (20 if reason else 0)
+        return row
+
+
+def _strip_flagged_section(text: str) -> str:
+    """Remove the '## Flagged docs' table — rendered separately above."""
+    lines = text.splitlines()
+    out, skip = [], False
+    for line in lines:
+        if line.startswith("## Flagged docs"):
+            skip = True
+            continue
+        if skip and line.startswith("## "):
+            skip = False
+        if not skip:
+            out.append(line)
+    return "\n".join(out).strip()

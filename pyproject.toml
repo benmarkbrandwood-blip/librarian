@@ -11,8 +11,13 @@ dependencies = [
     "tomli>=2.0",
 ]
 
+[project.optional-dependencies]
+mcp = ["mcp[cli]>=2.0"]
+gui = ["kivy>=2.3"]
+
 [project.scripts]
 librarian = "librarian.cli:main"
+librarian-mcp = "librarian.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

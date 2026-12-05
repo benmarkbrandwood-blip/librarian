@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from librarian.client import OllamaClient
+from librarian.indexer import build_index
 from librarian.registry import load_registry
 from librarian.watcher import install_hook, process_commit
 
@@ -51,6 +52,21 @@ def cmd_install_hooks(args: list[str]) -> None:
             print(f"  {proj.name}: SKIP — {e}")
 
 
+def cmd_index(args: list[str]) -> None:
+    """Scan and index one project: librarian index <ProjectName>."""
+    if not args:
+        print("Usage: librarian index <ProjectName>")
+        sys.exit(1)
+    registry = load_registry(_DEFAULT_PROJECTS)
+    client = OllamaClient(config_path=str(_DEFAULT_CONFIG))
+    proj = registry.get(args[0])
+    print(f"Indexing {proj.name}…")
+    index_path = build_index(proj, client)
+    text = index_path.read_text(encoding="utf-8")
+    tokens = len(text) // 4
+    print(f"Done — INDEX.md written ({tokens} tokens): {index_path}")
+
+
 def cmd_post_commit(args: list[str]) -> None:
     """Called by the git post-commit hook: librarian post-commit <project> <hash>."""
     if len(args) < 2:
@@ -82,6 +98,7 @@ def main() -> None:
     commands = {
         "status": cmd_status,
         "install-hooks": cmd_install_hooks,
+        "index": cmd_index,
         "post-commit": cmd_post_commit,
     }
 

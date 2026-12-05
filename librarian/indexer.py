@@ -1,0 +1,420 @@
+"""Scan project docs, classify them, extract rules, and generate INDEX.md."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import sqlite3
+import subprocess
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Literal
+
+from librarian.client import OllamaClient
+from librarian.doc_mapper import parse_index
+from librarian.registry import ProjectConfig
+from librarian.summariser import summarise_doc
+
+DocType = Literal["skill", "plan", "reference"]
+
+# Headings that signal a rules/pitfalls section
+_RULES_HEADINGS = re.compile(
+    r"^#{1,4}\s+.*(known limitation|gotcha|warning|do not|pitfall|important note|caveat)",
+    re.IGNORECASE,
+)
+
+# Skill doc: numbered checkbox checklist OR numbered stage/step headings
+_SKILL_CHECKLIST = re.compile(r"^\s*[-*]\s+\[[ x]\]", re.MULTILINE)
+_SKILL_STAGES = re.compile(
+    r"^#{2,3}\s+(?:Stage|Step|Phase)\s+\d+", re.IGNORECASE | re.MULTILINE
+)
+
+# Plan doc: has a **Status:** line AND stage headings with acceptance criteria
+_PLAN_STATUS = re.compile(r"\*\*Status:\*\*", re.IGNORECASE)
+_PLAN_ACCEPTANCE = re.compile(r"acceptance criteria", re.IGNORECASE)
+
+
+# ---------------------------------------------------------------------------
+# Classification (no LLM)
+# ---------------------------------------------------------------------------
+
+def classify_doc(name: str, content: str) -> DocType:
+    """Classify a doc as skill, plan, or reference based on its content."""
+    if _PLAN_STATUS.search(content) and (
+        _PLAN_ACCEPTANCE.search(content) or _SKILL_STAGES.search(content)
+    ):
+        return "plan"
+    if _SKILL_CHECKLIST.search(content) or _SKILL_STAGES.search(content):
+        return "skill"
+    return "reference"
+
+
+# ---------------------------------------------------------------------------
+# Rules extraction (no LLM)
+# ---------------------------------------------------------------------------
+
+def extract_rules(name: str, content: str) -> list[dict]:
+    """Extract rules/gotchas under known-pattern headings.
+
+    Returns list of {rule_text, source_doc, section} dicts.
+    rule_text is the paragraph(s) immediately following the heading, up to
+    the next heading or 600 chars — whichever comes first.
+    """
+    rules = []
+    lines = content.splitlines()
+    i = 0
+    while i < len(lines):
+        if _RULES_HEADINGS.match(lines[i]):
+            section = lines[i].lstrip("#").strip()
+            # Collect body lines until next heading or blank run > 1
+            body_lines = []
+            j = i + 1
+            blank_count = 0
+            while j < len(lines):
+                if lines[j].startswith("#"):
+                    break
+                if not lines[j].strip():
+                    blank_count += 1
+                    if blank_count > 1:
+                        break
+                else:
+                    blank_count = 0
+                    body_lines.append(lines[j])
+                j += 1
+
+            # Split body into individual bullet items or paragraphs
+            body = "\n".join(body_lines).strip()
+            if body:
+                # Each markdown list item becomes its own rule
+                items = re.split(r"\n(?=[-*]|\d+\.)", body)
+                for item in items:
+                    item = item.strip().lstrip("-* \t")
+                    if len(item) > 8:  # skip trivially short fragments
+                        rules.append({
+                            "rule_text": item[:600],
+                            "source_doc": name,
+                            "section": section,
+                        })
+            i = j
+        else:
+            i += 1
+    return rules
+
+
+# ---------------------------------------------------------------------------
+# Git helpers
+# ---------------------------------------------------------------------------
+
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, text=True
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def get_recent_commits(project: ProjectConfig, days: int = 14) -> list[dict]:
+    """Return commits from the last N days as list of {date, hash, summary}."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+    raw = _git(project.path, "log", f"--since={since}", "--format=%H|%as|%s")
+    commits = []
+    for line in raw.splitlines():
+        parts = line.split("|", 2)
+        if len(parts) == 3:
+            commits.append({"hash": parts[0][:7], "date": parts[1], "summary": parts[2]})
+    return commits
+
+
+def get_hotspot_files(project: ProjectConfig, n: int = 8) -> list[tuple[str, int]]:
+    """Return the N most-committed files in the project as (path, commit_count)."""
+    raw = _git(project.path, "log", "--name-only", "--format=")
+    counts: dict[str, int] = {}
+    for line in raw.splitlines():
+        line = line.strip()
+        if line:
+            counts[line] = counts.get(line, 0) + 1
+    return sorted(counts.items(), key=lambda x: -x[1])[:n]
+
+
+# ---------------------------------------------------------------------------
+# SQLite cache
+# ---------------------------------------------------------------------------
+
+def _init_db(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(exist_ok=True)
+    con = sqlite3.connect(db_path)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS doc_summaries (
+            path TEXT PRIMARY KEY,
+            content_hash TEXT,
+            doc_type TEXT,
+            summary TEXT,
+            updated_at TEXT
+        )
+    """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_doc TEXT,
+            section TEXT,
+            rule_text TEXT,
+            condensed TEXT,
+            content_hash TEXT
+        )
+    """)
+    con.commit()
+    return con
+
+
+def _file_hash(content: str) -> str:
+    return hashlib.sha256(content.encode()).hexdigest()[:16]
+
+
+def _get_cached_summary(con: sqlite3.Connection, path: str, content_hash: str) -> str | None:
+    row = con.execute(
+        "SELECT summary FROM doc_summaries WHERE path=? AND content_hash=?",
+        (path, content_hash),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _cache_summary(con: sqlite3.Connection, path: str, content_hash: str,
+                   doc_type: str, summary: str) -> None:
+    con.execute(
+        "INSERT OR REPLACE INTO doc_summaries VALUES (?,?,?,?,?)",
+        (path, content_hash, doc_type, summary,
+         datetime.now(timezone.utc).isoformat()),
+    )
+    con.commit()
+
+
+# ---------------------------------------------------------------------------
+# INDEX.md rendering
+# ---------------------------------------------------------------------------
+
+_MAX_TOKENS = 3000  # ~chars / 4
+
+
+def _token_estimate(text: str) -> int:
+    return len(text) // 4
+
+
+def _render_index(
+    project: ProjectConfig,
+    skill_docs: list[dict],
+    plan_docs: list[dict],
+    ref_docs: list[dict],
+    rules: list[dict],
+    recent_commits: list[dict],
+    hotspots: list[tuple[str, int]],
+    file_to_docs: dict[str, list[str]],
+    stale_flags: dict[str, str],
+) -> str:
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+    lines = [
+        f"# {project.name} — Project Index",
+        f"_Generated by Librarian. Last updated: {now}._",
+        "_Do not edit directly — run `librarian index <project>` to regenerate._",
+        "",
+    ]
+
+    # Rules and pitfalls
+    lines += ["## Rules and pitfalls",
+              "> Read this section every session. These constraints burn time when forgotten.",
+              ""]
+    if rules:
+        lines.append("| Rule | Source | Section |")
+        lines.append("|---|---|---|")
+        for r in rules[:20]:  # cap at 20 to stay within token budget
+            rule = r.get("condensed") or r["rule_text"]
+            rule = rule.replace("|", "\\|").replace("\n", " ")[:120]
+            lines.append(f"| {rule} | {r['source_doc']} | {r['section']} |")
+    else:
+        lines.append("_No rules extracted yet._")
+    lines.append("")
+
+    # Skill docs
+    lines += ["## Skill documents",
+              "> Step-by-step procedures for recurring tasks.",
+              ""]
+    if skill_docs:
+        lines.append("| Doc | Summary | Key code paths |")
+        lines.append("|---|---|---|")
+        for d in skill_docs:
+            paths = ", ".join(file_to_docs.get(d["name"], [d["name"]]))
+            # get "Update when editing" from the inverse map
+            triggers = [p for p, docs in file_to_docs.items() if d["name"] in docs]
+            trigger_str = ", ".join(triggers[:3]) or "—"
+            summary = (d.get("summary") or "").replace("|", "\\|")[:100]
+            stale = " ⚠" if d["name"] in stale_flags else ""
+            lines.append(f"| {d['name']}{stale} | {summary} | {trigger_str} |")
+    else:
+        lines.append("_None identified yet._")
+    lines.append("")
+
+    # Plan docs
+    lines += ["## Plan documents",
+              "> Active implementation plans. Read the relevant one before starting a feature.",
+              ""]
+    if plan_docs:
+        lines.append("| Doc | Summary | Status |")
+        lines.append("|---|---|---|")
+        for d in plan_docs:
+            summary = (d.get("summary") or "").replace("|", "\\|")[:100]
+            stale = " ⚠" if d["name"] in stale_flags else ""
+            status = d.get("status", "Active")
+            lines.append(f"| {d['name']}{stale} | {summary} | {status} |")
+    else:
+        lines.append("_None identified yet._")
+    lines.append("")
+
+    # Reference docs
+    lines += ["## Reference documents",
+              "> Architecture, decisions, audit findings.",
+              ""]
+    if ref_docs:
+        lines.append("| Doc | Summary | Update when editing |")
+        lines.append("|---|---|---|")
+        for d in ref_docs:
+            triggers = [p for p, docs in file_to_docs.items() if d["name"] in docs]
+            trigger_str = ", ".join(triggers[:2]) or "—"
+            summary = (d.get("summary") or "").replace("|", "\\|")[:100]
+            stale = " ⚠" if d["name"] in stale_flags else ""
+            lines.append(f"| {d['name']}{stale} | {summary} | {trigger_str} |")
+    else:
+        lines.append("_None identified yet._")
+    lines.append("")
+
+    # Recent changes
+    lines += ["## Recent changes (last 14 days)", ""]
+    if recent_commits:
+        lines.append("| Date | Hash | Summary | Stale docs |")
+        lines.append("|---|---|---|---|")
+        for c in recent_commits[:20]:
+            lines.append(f"| {c['date']} | {c['hash']} | {c['summary'][:60]} | — |")
+    else:
+        lines.append("_No recent commits._")
+    lines.append("")
+
+    # Module hotspots
+    if hotspots:
+        lines += ["## Module hotspots",
+                  "> Most frequently changed files — read their summaries before editing.",
+                  ""]
+        lines.append("| File | Commits | Docs that cover it |")
+        lines.append("|---|---|---|")
+        for path, count in hotspots:
+            docs = file_to_docs.get(path, [])
+            docs_str = ", ".join(docs[:3]) or "—"
+            lines.append(f"| {path} | {count} | {docs_str} |")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+def _extract_plan_status(content: str) -> str:
+    """Pull the **Status:** value from a plan doc."""
+    m = re.search(r"\*\*Status:\*\*\s*(.+)", content)
+    return m.group(1).strip() if m else "Active"
+
+
+def build_index(project: ProjectConfig, client: OllamaClient) -> Path:
+    """Scan docs, generate summaries, write INDEX.md. Returns the INDEX.md path."""
+    project.llm_index_path.mkdir(exist_ok=True)
+    con = _init_db(project.index_db_path)
+
+    docs_path = project.docs_path
+    if not docs_path.exists():
+        raise FileNotFoundError(f"docs_dir not found: {docs_path}")
+
+    # Load file→doc dependency map from pre-existing index
+    file_to_docs: dict[str, list[str]] = {}
+    if project.index_file:
+        file_to_docs = parse_index(project.path / project.index_file)
+
+    # Scan markdown files
+    md_files = sorted(
+        f for f in docs_path.rglob("*.md")
+        if "archive" not in f.parts and not f.name.startswith("_")
+    )
+
+    skill_docs, plan_docs, ref_docs = [], [], []
+    all_rules: list[dict] = []
+
+    for md_file in md_files:
+        content = md_file.read_text(encoding="utf-8", errors="replace")
+        name = md_file.name
+        h = _file_hash(content)
+        doc_type = classify_doc(name, content)
+
+        # Try cache first; only call LLM on changed/new files
+        summary = _get_cached_summary(con, str(md_file), h)
+        if summary is None:
+            print(f"  summarising {name}…", flush=True)
+            summary = summarise_doc(client, name, content)
+            _cache_summary(con, str(md_file), h, doc_type, summary)
+
+        entry = {"name": name, "path": md_file, "summary": summary, "doc_type": doc_type}
+
+        if doc_type == "skill":
+            skill_docs.append(entry)
+        elif doc_type == "plan":
+            entry["status"] = _extract_plan_status(content)
+            plan_docs.append(entry)
+        else:
+            ref_docs.append(entry)
+
+        # Rules extraction (no LLM)
+        rules = extract_rules(name, content)
+        all_rules.extend(rules)
+
+    # Rules from explicit rules_files (CLAUDE.md, memory.md, etc.)
+    for rules_file in project.rules_files:
+        rf_path = project.path / rules_file
+        if rf_path.exists():
+            content = rf_path.read_text(encoding="utf-8", errors="replace")
+            rules = extract_rules(rf_path.name, content)
+            all_rules.extend(rules)
+
+    # Deduplicate rules by rule_text prefix
+    seen: set[str] = set()
+    unique_rules = []
+    for r in all_rules:
+        key = r["rule_text"][:60]
+        if key not in seen:
+            seen.add(key)
+            unique_rules.append(r)
+
+    # Stale flags from latest STATUS.md
+    stale_flags = _read_stale_flags(project)
+
+    # Git data
+    recent_commits = get_recent_commits(project)
+    hotspots = get_hotspot_files(project)
+
+    # Render and write INDEX.md
+    index_text = _render_index(
+        project, skill_docs, plan_docs, ref_docs,
+        unique_rules, recent_commits, hotspots,
+        file_to_docs, stale_flags,
+    )
+
+    project.index_md_path.write_text(index_text, encoding="utf-8")
+    con.close()
+    return project.index_md_path
+
+
+def _read_stale_flags(project: ProjectConfig) -> dict[str, str]:
+    """Read doc names flagged ⚠ from STATUS.md."""
+    stale: dict[str, str] = {}
+    if not project.status_md_path.exists():
+        return stale
+    for line in project.status_md_path.read_text().splitlines():
+        # Match table rows with ⚠ marker
+        m = re.search(r"⚠\s+([\w._-]+\.md)", line)
+        if m:
+            stale[m.group(1)] = "⚠ Review"
+    return stale

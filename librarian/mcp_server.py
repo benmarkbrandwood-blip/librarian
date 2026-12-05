@@ -38,6 +38,21 @@ def _project(name: str):
 # ---------------------------------------------------------------------------
 
 @server.tool(description=(
+    "Call this FIRST at the start of every session for a project. "
+    "Returns a prioritised brief: unfilled CLAUDE.md, missing index, unregistered plan docs, "
+    "open implementation tasks, and stale docs — everything that needs attention before work begins. "
+    "If this returns ⛔ items, address them before proceeding."
+))
+def session_start(project: str) -> str:
+    try:
+        proj = _project(project)
+    except KeyError:
+        return f"Unknown project '{project}'. Available: {', '.join(_registry().names())}"
+    from librarian.startup import render_session_brief
+    return render_session_brief(proj)
+
+
+@server.tool(description=(
     "Returns a summary of all monitored projects: names, doc counts, stale counts, "
     "and when each index was last updated. Call this for a quick overview."
 ))
@@ -67,9 +82,8 @@ def index_status() -> str:
 
 
 @server.tool(description=(
-    "Returns the INDEX.md for a named project. "
-    "Read this at the start of every session for that project — it contains rules, "
-    "skill docs, plans, reference docs, and hotspots."
+    "Returns the INDEX.md for a named project — rules, skill docs, plans, reference docs, "
+    "and hotspots. Call session_start first, then read_index to load project context."
 ))
 def read_index(project: str) -> str:
     try:
@@ -82,8 +96,8 @@ def read_index(project: str) -> str:
 
 
 @server.tool(description=(
-    "Returns the STATUS.md for a named project — recent commits and stale doc flags. "
-    "Check this after a commit to see which docs may need updating."
+    "Returns the STATUS.md for a named project — open tasks, stale doc flags, and recent commits. "
+    "Use after session_start for a deeper look at current project state."
 ))
 def read_status(project: str) -> str:
     try:

@@ -1,4 +1,12 @@
 [[project]]
+name = "Librarian"
+path = "/home/benbrandwood/Documents/dev/Librarian"
+docs_dir = "docs"
+index_file = ""
+rules_files = []
+watch = true
+
+[[project]]
 name = "Stock"
 path = "/home/benbrandwood/Documents/dev/Stock"
 docs_dir = "docs"

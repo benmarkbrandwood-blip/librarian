@@ -7,6 +7,7 @@ from pathlib import Path
 
 from librarian.client import OllamaClient
 from librarian.registry import load_registry
+from librarian.watcher import install_hook, process_commit
 
 
 _LIBRARIAN_ROOT = Path(__file__).parent.parent
@@ -30,18 +31,62 @@ def cmd_status(args: list[str]) -> None:
         print(f"  {proj.name}  {proj.path}  [{watch}]  [{index_exists}]")
 
 
+def cmd_install_hooks(args: list[str]) -> None:
+    """Install post-commit hooks into one or all monitored projects."""
+    registry = load_registry(_DEFAULT_PROJECTS)
+
+    if args and args[0] == "--all":
+        targets = registry.projects
+    elif args:
+        targets = [registry.get(args[0])]
+    else:
+        print("Usage: librarian install-hooks <ProjectName> | --all")
+        sys.exit(1)
+
+    for proj in targets:
+        try:
+            hook_path = install_hook(proj, _LIBRARIAN_ROOT)
+            print(f"  {proj.name}: hook installed at {hook_path}")
+        except FileNotFoundError as e:
+            print(f"  {proj.name}: SKIP — {e}")
+
+
+def cmd_post_commit(args: list[str]) -> None:
+    """Called by the git post-commit hook: librarian post-commit <project> <hash>."""
+    if len(args) < 2:
+        print("Usage: librarian post-commit <ProjectName> <commit_hash>")
+        sys.exit(1)
+
+    project_name, commit_hash = args[0], args[1]
+    registry = load_registry(_DEFAULT_PROJECTS)
+    proj = registry.get(project_name)
+    entry = process_commit(proj, commit_hash)
+
+    stale = entry.get("stale_docs", {})
+    if stale:
+        print(f"[librarian] {project_name} — {len(stale)} doc(s) flagged ⚠: {', '.join(stale)}")
+    else:
+        print(f"[librarian] {project_name} — no stale docs detected")
+
+
 def main() -> None:
     args = sys.argv[1:]
     if not args:
         print("Usage: librarian <command> [args]")
-        print("Commands: status")
+        print("Commands: status, install-hooks, post-commit")
         sys.exit(1)
 
     command = args[0]
     rest = args[1:]
 
-    if command == "status":
-        cmd_status(rest)
+    commands = {
+        "status": cmd_status,
+        "install-hooks": cmd_install_hooks,
+        "post-commit": cmd_post_commit,
+    }
+
+    if command in commands:
+        commands[command](rest)
     else:
         print(f"Unknown command: {command}")
         sys.exit(1)

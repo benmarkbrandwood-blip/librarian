@@ -67,7 +67,9 @@ def session_brief(proj: ProjectConfig) -> dict:
         issues.append({
             "type": "not_indexed",
             "severity": "high",
-            "message": f"INDEX.md does not exist. Run: librarian index {proj.name}",
+            "message": f"LLM-generated index not found (.llm_index/INDEX.md — different from "
+                       f"docs/_docs_index.md which is the docs table). "
+                       f"Run: librarian index {proj.name}",
         })
 
     # 3. Root-level plan docs outside docs/

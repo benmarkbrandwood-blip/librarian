@@ -12,10 +12,25 @@ from librarian.registry import ProjectConfig
 from librarian.staleness import flag_doc, load_flagged_docs
 
 
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
 def get_changed_files(repo_path: Path, commit_hash: str) -> list[str]:
-    """Return files changed in a commit as relative paths."""
+    """Return files changed in a commit as relative paths.
+
+    Handles the initial commit (no parent) by diffing against the empty tree.
+    """
+    # Check whether the commit has a parent
+    parent_check = subprocess.run(
+        ["git", "rev-parse", "--verify", f"{commit_hash}~1"],
+        cwd=repo_path,
+        capture_output=True,
+        text=True,
+    )
+    base = f"{commit_hash}~1" if parent_check.returncode == 0 else _EMPTY_TREE
+
     result = subprocess.run(
-        ["git", "diff", "--name-only", f"{commit_hash}~1", commit_hash],
+        ["git", "diff", "--name-only", base, commit_hash],
         cwd=repo_path,
         capture_output=True,
         text=True,

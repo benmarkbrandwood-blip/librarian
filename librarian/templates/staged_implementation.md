@@ -81,7 +81,7 @@ Each new feature should have a plan doc in the project's `docs/` folder. Example
 ```markdown
 # <Feature name> — Implementation Plan
 
-**Status:** Stage 2 — Dry run  
+**Status:** Stage N — [current stage name]
 **Engineer:** [name]  
 **Started:** YYYY-MM-DD  
 **Last updated:** YYYY-MM-DD

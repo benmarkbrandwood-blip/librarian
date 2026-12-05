@@ -16,6 +16,8 @@ from librarian.indexer import (
     build_index,
     _render_index,
     _token_estimate,
+    _auto_register_new_docs,
+    _registered_doc_names,
 )
 from librarian.registry import ProjectConfig
 
@@ -293,3 +295,83 @@ def test_integration_index_stock():
     assert "## Rules and pitfalls" in text
     rules_section = text.split("## Skill documents")[0]
     assert "|" in rules_section  # has a table row
+
+
+# ---------------------------------------------------------------------------
+# _auto_register_new_docs
+# ---------------------------------------------------------------------------
+
+def test_auto_register_adds_new_doc(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    docs_index = docs / "_docs_index.md"
+    docs_index.write_text(
+        "# Test — Docs Index\n\n"
+        "| Doc | Type | Update when editing |\n"
+        "|---|---|\n"
+        "| existing.md | reference | — |\n",
+        encoding="utf-8",
+    )
+    new_doc = docs / "research_findings.md"
+    new_doc.write_text("# Research\n\nSome findings.", encoding="utf-8")
+
+    added = _auto_register_new_docs(docs_index, [new_doc], "Test")
+
+    assert added == ["research_findings.md"]
+    content = docs_index.read_text(encoding="utf-8")
+    assert "research_findings.md" in content
+    assert "existing.md" in content  # original row preserved
+
+
+def test_auto_register_skips_already_registered(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    docs_index = docs / "_docs_index.md"
+    docs_index.write_text(
+        "# Test — Docs Index\n\n"
+        "| Doc | Type | Update when editing |\n"
+        "|---|---|---|\n"
+        "| plan.md | plan | (always) |\n",
+        encoding="utf-8",
+    )
+    plan_doc = docs / "plan.md"
+    plan_doc.write_text("# Plan\n\n**Status:** Stage 1\n", encoding="utf-8")
+
+    added = _auto_register_new_docs(docs_index, [plan_doc], "Test")
+
+    assert added == []
+    # Row count unchanged
+    rows = [l for l in docs_index.read_text().splitlines() if l.startswith("| plan.md")]
+    assert len(rows) == 1
+
+
+def test_auto_register_creates_index_if_missing(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    docs_index = docs / "_docs_index.md"
+    new_doc = docs / "guide.md"
+    new_doc.write_text("# Guide\n\nSome steps.\n- [ ] step one\n", encoding="utf-8")
+
+    added = _auto_register_new_docs(docs_index, [new_doc], "MyProj")
+
+    assert docs_index.exists()
+    content = docs_index.read_text(encoding="utf-8")
+    assert "MyProj" in content
+    assert "guide.md" in content
+    assert added == ["guide.md"]
+
+
+def test_auto_register_classifies_plan_correctly(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    docs_index = docs / "_docs_index.md"
+    plan_doc = docs / "plan-feature.md"
+    plan_doc.write_text(
+        "# Plan\n\n**Status:** Stage 1\n\n## Acceptance criteria\nMust pass.\n",
+        encoding="utf-8",
+    )
+
+    _auto_register_new_docs(docs_index, [plan_doc], "Test")
+
+    content = docs_index.read_text(encoding="utf-8")
+    assert "| plan-feature.md | plan |" in content

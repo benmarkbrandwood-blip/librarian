@@ -414,6 +414,68 @@ def _render_index(
 
 
 # ---------------------------------------------------------------------------
+# _docs_index.md auto-registration (append-only — deleted files stay until
+# a human removes them)
+# ---------------------------------------------------------------------------
+
+def _registered_doc_names(docs_index: Path) -> set[str]:
+    """Return the set of doc filenames already listed in _docs_index.md."""
+    if not docs_index.exists():
+        return set()
+    names: set[str] = set()
+    for line in docs_index.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^\|\s*([^\|]+\.md)\s*\|", line.strip(), re.IGNORECASE)
+        if m:
+            names.add(m.group(1).strip())
+    return names
+
+
+def _ensure_docs_index(docs_index: Path, project_name: str) -> None:
+    """Create _docs_index.md with its header table if it doesn't exist."""
+    if docs_index.exists():
+        return
+    docs_index.write_text(
+        f"# {project_name} — Docs Index\n\n"
+        "| Doc | Type | Update when editing |\n"
+        "|---|---|---|\n",
+        encoding="utf-8",
+    )
+
+
+def _auto_register_new_docs(
+    docs_index: Path,
+    md_files: list[Path],
+    project_name: str,
+) -> list[str]:
+    """Append rows for any md_files not already in _docs_index.md.
+
+    Returns the list of filenames that were added.
+    """
+    _ensure_docs_index(docs_index, project_name)
+    registered = _registered_doc_names(docs_index)
+
+    new_rows: list[tuple[str, str]] = []
+    for md_file in md_files:
+        name = md_file.name
+        if name not in registered:
+            content = md_file.read_text(encoding="utf-8", errors="replace")
+            doc_type = classify_doc(name, content)
+            new_rows.append((name, doc_type))
+
+    if new_rows:
+        existing = docs_index.read_text(encoding="utf-8")
+        lines_to_add = "".join(
+            f"| {name} | {doc_type} | — |\n"
+            for name, doc_type in new_rows
+        )
+        # Guarantee a newline before the new rows
+        separator = "" if existing.endswith("\n") else "\n"
+        docs_index.write_text(existing + separator + lines_to_add, encoding="utf-8")
+
+    return [name for name, _ in new_rows]
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -452,6 +514,12 @@ def build_index(
         f for f in docs_path.rglob("*.md")
         if "archive" not in f.parts and not f.name.startswith("_")
     )
+
+    # Auto-register any doc not yet in _docs_index.md
+    docs_index_path = docs_path / "_docs_index.md"
+    added = _auto_register_new_docs(docs_index_path, md_files, project.name)
+    for name in added:
+        print(f"  auto-registered {name} in docs/_docs_index.md", flush=True)
 
     # Also scan top-level rules_files (CLAUDE.md, memory.md etc.) for rules,
     # but do NOT classify/summarise them as project docs

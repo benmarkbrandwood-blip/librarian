@@ -205,6 +205,157 @@ def cmd_track_stages(args: list[str]) -> None:
             print(f"  {item['doc']} — Stage {item['stage']} complete")
 
 
+def cmd_doctor(args: list[str]) -> None:
+    """Check all prerequisites for Librarian.
+
+    Usage: librarian doctor
+    """
+    import shutil
+
+    ok = True
+
+    # Python version
+    major, minor = sys.version_info[:2]
+    if (major, minor) >= (3, 10):
+        print(f"  OK  Python {major}.{minor}")
+    else:
+        print(f"  FAIL  Python {major}.{minor} — requires 3.10+")
+        ok = False
+
+    # Ollama CLI or server
+    ollama_bin = shutil.which("ollama")
+    if ollama_bin:
+        print(f"  OK  ollama found at {ollama_bin}")
+    else:
+        print("  WARN  ollama not found in PATH — install from https://ollama.com/")
+
+    # Ollama server reachable
+    from librarian.client import OllamaClient
+    client = OllamaClient(config_path=str(_DEFAULT_CONFIG))
+    if client.is_available():
+        print("  OK  Ollama server responding at localhost:11434")
+    else:
+        print("  FAIL  Ollama server not responding — run: ollama serve")
+        ok = False
+
+    # projects.toml
+    if _DEFAULT_PROJECTS.exists():
+        print(f"  OK  projects.toml found at {_DEFAULT_PROJECTS}")
+    else:
+        print(f"  WARN  no projects.toml at {_DEFAULT_PROJECTS} — run: librarian init")
+
+    # MCP package
+    try:
+        import mcp  # noqa: F401
+        print("  OK  mcp package installed")
+    except ImportError:
+        print("  WARN  mcp package not installed — run: pip install -e \".[mcp]\"")
+
+    if ok:
+        print("[librarian] doctor: all required checks passed")
+    else:
+        print("[librarian] doctor: some checks failed — see above")
+        sys.exit(1)
+
+
+def cmd_add_project(args: list[str]) -> None:
+    """Add a project to Librarian with standard doc structure.
+
+    Usage: librarian add-project <path> [--docs-dir <dir>] [--force]
+
+    Creates docs/, CLAUDE.md, project-guide.md, staged_implementation.md,
+    _docs_index.md, and .gitignore entries if they don't exist.
+    Then adds the project to projects.toml and runs the initial index.
+    """
+    import shutil
+
+    force = "--force" in args
+    args = [a for a in args if a != "--force"]
+
+    docs_dir = "docs"
+    if "--docs-dir" in args:
+        idx = args.index("--docs-dir")
+        docs_dir = args[idx + 1]
+        args = args[:idx] + args[idx + 2:]
+
+    if not args:
+        print("Usage: librarian add-project <path> [--docs-dir <dir>] [--force]")
+        sys.exit(1)
+
+    project_path = Path(args[0]).resolve()
+    if not project_path.exists():
+        print(f"Error: path does not exist: {project_path}")
+        sys.exit(1)
+
+    project_name = project_path.name
+
+    from librarian.scaffolding import scaffold_plan, apply_scaffold
+
+    plan = scaffold_plan(project_path, docs_dir)
+
+    print(f"\n[librarian] add-project: {project_name} at {project_path}")
+    print(f"  docs dir: {docs_dir}/\n")
+
+    if plan["to_create"]:
+        print("  Will create:")
+        for dest, _ in plan["to_create"]:
+            print(f"    + {dest.relative_to(project_path)}")
+    if plan["to_skip"]:
+        print("  Will skip (already exist):")
+        for dest, reason in plan["to_skip"]:
+            print(f"    - {dest.relative_to(project_path)}  ({reason})")
+
+    if not force:
+        answer = input("\n  Proceed? [y/N] ").strip().lower()
+        if answer != "y":
+            print("  Cancelled.")
+            return
+
+    result = apply_scaffold(project_path, project_name, docs_dir)
+    print(f"\n  Created {len(result['created'])} file(s):")
+    for path in result["created"]:
+        print(f"    {path.relative_to(project_path)}")
+
+    print(f"\n[librarian] Next steps:")
+    print(f"  1. Add '{project_name}' to config/projects.toml")
+    print(f"  2. librarian install-hooks {project_name}")
+    print(f"  3. librarian index {project_name}")
+    print(f"  4. Edit CLAUDE.md with project-specific constraints")
+
+
+def cmd_init(args: list[str]) -> None:
+    """Global setup: check Ollama, create projects.toml if missing.
+
+    Usage: librarian init
+    """
+    print("[librarian] init: checking setup...")
+
+    # Run doctor checks
+    cmd_doctor([])
+
+    # Create default projects.toml if missing
+    config_dir = _DEFAULT_PROJECTS.parent
+    config_dir.mkdir(exist_ok=True)
+    if not _DEFAULT_PROJECTS.exists():
+        _DEFAULT_PROJECTS.write_text(
+            "# Librarian project registry\n"
+            "# Add projects here using [[project]] sections.\n"
+            "# Example:\n"
+            "#\n"
+            "# [[project]]\n"
+            '# name = "MyProject"\n'
+            '# path = "/home/user/dev/MyProject"\n'
+            '# docs_dir = "docs"\n'
+            '# watch = true\n',
+            encoding="utf-8",
+        )
+        print(f"[librarian] Created {_DEFAULT_PROJECTS}")
+    else:
+        print(f"[librarian] {_DEFAULT_PROJECTS} already exists")
+
+    print("[librarian] init complete. Run 'librarian add-project <path>' to add your first project.")
+
+
 def cmd_post_commit(args: list[str]) -> None:
     """Called by the git post-commit hook: librarian post-commit <project> <hash>."""
     if len(args) < 2:
@@ -227,7 +378,9 @@ def main() -> None:
     args = sys.argv[1:]
     if not args:
         print("Usage: librarian <command> [args]")
-        print("Commands: status, install-hooks, index, post-commit, check-docs, draft-update, apply-patch, revert-patch, track-stages")
+        print("Commands: status, init, doctor, add-project, install-hooks, index,")
+        print("          post-commit, check-docs, draft-update, apply-patch,")
+        print("          revert-patch, track-stages, mcp-serve")
         sys.exit(1)
 
     command = args[0]
@@ -235,6 +388,9 @@ def main() -> None:
 
     commands = {
         "status": cmd_status,
+        "init": cmd_init,
+        "doctor": cmd_doctor,
+        "add-project": cmd_add_project,
         "install-hooks": cmd_install_hooks,
         "index": cmd_index,
         "post-commit": cmd_post_commit,

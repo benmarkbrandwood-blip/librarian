@@ -97,7 +97,8 @@ def cmd_dashboard(args: list[str]) -> None:
         sys.exit(1)
 
     registry = load_registry(_DEFAULT_PROJECTS)
-    run_dashboard(registry, projects_toml=_DEFAULT_PROJECTS)
+    client = OllamaClient(config_path=str(_DEFAULT_CONFIG))
+    run_dashboard(registry, projects_toml=_DEFAULT_PROJECTS, ollama_client=client)
 
 
 def cmd_mcp_serve(args: list[str]) -> None:

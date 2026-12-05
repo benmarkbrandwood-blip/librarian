@@ -23,15 +23,38 @@ from librarian.gui.data import activity_feed, project_summary
 from librarian.gui.project_card import ProjectCard
 from librarian.gui.detail_pane import DetailPane
 from librarian.registry import Registry
+from librarian.client import OllamaClient
 
 
 _POLL_INTERVAL = 30  # seconds
 
 
 class DashboardLayout(BoxLayout):
-    def __init__(self, registry: Registry, **kwargs):
-        super().__init__(orientation="horizontal", **kwargs)
+    def __init__(self, registry: Registry, ollama_client: OllamaClient, **kwargs):
+        super().__init__(orientation="vertical", **kwargs)
         self.registry = registry
+        self._ollama = ollama_client
+
+        # Header bar
+        header = BoxLayout(orientation="horizontal", size_hint=(1, None), height=36,
+                           padding=(8, 4), spacing=8)
+        header.add_widget(Label(
+            text="[b]Librarian[/b]",
+            markup=True,
+            size_hint=(0.5, 1),
+            halign="left",
+        ))
+        self._ollama_label = Label(
+            text="",
+            markup=True,
+            size_hint=(0.5, 1),
+            halign="right",
+        )
+        header.add_widget(self._ollama_label)
+        self.add_widget(header)
+
+        # Main body
+        body = BoxLayout(orientation="horizontal", size_hint=(1, 1))
 
         # Left panel — project cards + drop hint
         left = BoxLayout(orientation="vertical", size_hint=(0.35, 1), padding=8, spacing=6)
@@ -58,7 +81,7 @@ class DashboardLayout(BoxLayout):
             halign="center",
             font_size="11sp",
         ))
-        self.add_widget(left)
+        body.add_widget(left)
 
         # Right panel — detail + activity feed
         right = BoxLayout(orientation="vertical", size_hint=(0.65, 1))
@@ -80,14 +103,23 @@ class DashboardLayout(BoxLayout):
         self._feed_scroll.add_widget(self._feed_box)
         right.add_widget(self._feed_scroll)
 
-        self.add_widget(right)
+        body.add_widget(right)
+        self.add_widget(body)
 
         self._selected_project = None
         self.refresh()
 
     def refresh(self, *_):
+        self._refresh_ollama_status()
         self._refresh_cards()
         self._refresh_feed()
+
+    def _refresh_ollama_status(self):
+        ok = self._ollama.is_available()
+        if ok:
+            self._ollama_label.text = "[color=44cc44]● Ollama OK[/color]"
+        else:
+            self._ollama_label.text = "[color=ff4444]● Ollama unavailable[/color]"
 
     def _refresh_cards(self):
         self._card_box.clear_widgets()
@@ -138,14 +170,19 @@ class DashboardLayout(BoxLayout):
 
 
 class LibrarianApp(App):
-    def __init__(self, registry: Registry, projects_toml: Path, **kwargs):
+    def __init__(self, registry: Registry, projects_toml: Path,
+                 ollama_client: OllamaClient, **kwargs):
         super().__init__(**kwargs)
         self._registry = registry
         self._projects_toml = projects_toml
+        self._ollama_client = ollama_client
 
     def build(self):
         self.title = "Librarian Dashboard"
-        self._layout = DashboardLayout(registry=self._registry)
+        self._layout = DashboardLayout(
+            registry=self._registry,
+            ollama_client=self._ollama_client,
+        )
         Clock.schedule_interval(self._layout.refresh, _POLL_INTERVAL)
         Window.bind(on_dropfile=self._on_drop)
         return self._layout
@@ -257,5 +294,10 @@ class LibrarianApp(App):
         self._layout.refresh()
 
 
-def run_dashboard(registry: Registry, projects_toml: Path) -> None:
-    LibrarianApp(registry=registry, projects_toml=projects_toml).run()
+def run_dashboard(registry: Registry, projects_toml: Path,
+                  ollama_client: OllamaClient) -> None:
+    LibrarianApp(
+        registry=registry,
+        projects_toml=projects_toml,
+        ollama_client=ollama_client,
+    ).run()

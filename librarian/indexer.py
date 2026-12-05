@@ -430,16 +430,40 @@ def _registered_doc_names(docs_index: Path) -> set[str]:
     return names
 
 
+_DOCS_INDEX_NOTE = (
+    "> **Claude sessions:** you may edit the \"Update when editing\" column directly.\n"
+    "> Replace `(always)` with the specific source file(s) a doc covers\n"
+    "> (e.g. `src/router.py`) so Librarian can flag it stale when those files change.\n"
+    "> Keep `(always)` if the doc should be re-read every session regardless.\n"
+    "\n"
+)
+
+
 def _ensure_docs_index(docs_index: Path, project_name: str) -> None:
     """Create _docs_index.md with its header table if it doesn't exist."""
     if docs_index.exists():
         return
     docs_index.write_text(
         f"# {project_name} — Docs Index\n\n"
-        "| Doc | Type | Update when editing |\n"
+        + _DOCS_INDEX_NOTE
+        + "| Doc | Type | Update when editing |\n"
         "|---|---|---|\n",
         encoding="utf-8",
     )
+
+
+def _inject_docs_index_note(docs_index: Path) -> None:
+    """Add the Claude-session instruction note if it isn't already present."""
+    text = docs_index.read_text(encoding="utf-8")
+    if "Claude sessions" in text:
+        return
+    # Insert after the first heading line
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.startswith("#"):
+            lines.insert(i + 1, "\n" + _DOCS_INDEX_NOTE)
+            break
+    docs_index.write_text("".join(lines), encoding="utf-8")
 
 
 def _auto_register_new_docs(
@@ -452,6 +476,7 @@ def _auto_register_new_docs(
     Returns the list of filenames that were added.
     """
     _ensure_docs_index(docs_index, project_name)
+    _inject_docs_index_note(docs_index)
     registered = _registered_doc_names(docs_index)
 
     new_rows: list[tuple[str, str]] = []
@@ -465,7 +490,7 @@ def _auto_register_new_docs(
     if new_rows:
         existing = docs_index.read_text(encoding="utf-8")
         lines_to_add = "".join(
-            f"| {name} | {doc_type} | — |\n"
+            f"| {name} | {doc_type} | (always) |\n"
             for name, doc_type in new_rows
         )
         # Guarantee a newline before the new rows

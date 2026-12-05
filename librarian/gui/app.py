@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 # Suppress Kivy startup banner
@@ -125,7 +126,11 @@ class DashboardLayout(BoxLayout):
         self._card_box.clear_widgets()
         for proj in self.registry.projects:
             summary = project_summary(proj)
-            card = ProjectCard(summary=summary, on_select=self._on_project_select)
+            card = ProjectCard(
+                summary=summary,
+                on_select=self._on_project_select,
+                on_index=self._on_project_index,
+            )
             self._card_box.add_widget(card)
         if not self.registry.projects:
             self._card_box.add_widget(Label(
@@ -167,6 +172,26 @@ class DashboardLayout(BoxLayout):
             if proj.name == proj_name:
                 self._detail.show_project(proj)
                 break
+
+    def _on_project_index(self, proj_name: str, done_cb: callable) -> None:
+        """Run build_index in a background thread; call done_cb on the main thread when finished."""
+        proj = next((p for p in self.registry.projects if p.name == proj_name), None)
+        if proj is None:
+            done_cb()
+            return
+
+        def _run():
+            try:
+                from librarian.indexer import build_index
+                build_index(proj, self._ollama)
+            finally:
+                Clock.schedule_once(lambda dt: self._index_finished(done_cb))
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _index_finished(self, done_cb: callable) -> None:
+        done_cb()
+        self.refresh()
 
 
 class LibrarianApp(App):

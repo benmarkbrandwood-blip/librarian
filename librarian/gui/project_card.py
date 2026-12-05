@@ -10,13 +10,20 @@ from kivy.uix.label import Label
 
 
 class ProjectCard(BoxLayout):
-    """Displays project name, stale count, and doc count as a pressable row."""
+    """Displays project name, stale count, doc count and an Index button."""
 
-    def __init__(self, summary: dict, on_select: Callable[[str], None], **kwargs):
+    def __init__(
+        self,
+        summary: dict,
+        on_select: Callable[[str], None],
+        on_index: Callable[[str, Callable], None],
+        **kwargs,
+    ):
         super().__init__(orientation="horizontal", size_hint=(1, None),
-                         height=52, padding=(4, 4), spacing=6, **kwargs)
+                         height=52, padding=(4, 4), spacing=4, **kwargs)
         self._name = summary["name"]
         self._on_select = on_select
+        self._on_index = on_index
 
         stale = summary["stale"]
         docs = summary["docs"]
@@ -28,24 +35,42 @@ class ProjectCard(BoxLayout):
         last = summary["last_indexed"]
         last_str = last[:10] if last else "not indexed"
 
-        btn = Button(
+        name_btn = Button(
             text=f"[b]{self._name}[/b]  {watching}",
             markup=True,
-            size_hint=(0.5, 1),
+            size_hint=(0.44, 1),
             halign="left",
             background_color=(0.15, 0.15, 0.2, 1),
         )
-        btn.bind(on_release=self._pressed)
-        self.add_widget(btn)
+        name_btn.bind(on_release=self._pressed)
+        self.add_widget(name_btn)
 
         info = Label(
             text=f"{stale_text}\n[color=aaaaaa]{docs} docs  {last_str}[/color]",
             markup=True,
-            size_hint=(0.5, 1),
+            size_hint=(0.4, 1),
             halign="left",
             font_size="11sp",
         )
         self.add_widget(info)
 
+        self._index_btn = Button(
+            text="Index",
+            size_hint=(0.16, 1),
+            font_size="10sp",
+            background_color=(0.2, 0.3, 0.5, 1),
+        )
+        self._index_btn.bind(on_release=self._index_pressed)
+        self.add_widget(self._index_btn)
+
     def _pressed(self, *_):
         self._on_select(self._name)
+
+    def _index_pressed(self, *_):
+        self._index_btn.disabled = True
+        self._index_btn.text = "…"
+        self._on_index(self._name, self._index_done)
+
+    def _index_done(self):
+        self._index_btn.disabled = False
+        self._index_btn.text = "Index"

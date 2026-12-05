@@ -290,6 +290,47 @@ version control. Keep them in ignored files, refer to subjects by initials or
 codes in anything committed, and do not paste them into documents intended for
 sharing.
 
+### Pre-send secret scanning
+
+Before any text is sent to an external AI provider, scan it for accidental
+credentials. The same accident that embeds a key in a commit can embed it in a
+prompt. Add the following to any project that sends outbound prompts:
+
+```python
+import re
+
+# Patterns sourced from gitleaks, detect-secrets, GitHub docs, AWS IAM docs,
+# and RFC 6750. Compiled once at import time.
+_SECRET_PATTERNS = {
+    "generic_prefixed_key":  re.compile(r"\b(?:sk|ak|pk|rk)[-_][A-Za-z0-9][A-Za-z0-9_-]{19,}"),
+    "anthropic_key":         re.compile(r"\bsk-ant-(?:api03|admin01)-[A-Za-z0-9_\-]{93}AA"),
+    "openai_legacy_key":     re.compile(r"\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}"),
+    "aws_access_key_id":     re.compile(r"\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b"),
+    "private_key_header":    re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|PuTTY-User-Key-File-\d"),
+    "github_token":          re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{36,}"),
+    "github_app_token_new":  re.compile(r"\bghs_[A-Za-z0-9_.\-]{36,}"),
+    "github_fine_grained":   re.compile(r"\bgithub_pat_[A-Za-z0-9_]{22,}"),
+    "bearer_token":          re.compile(r"(?i)\bbearer\s+[A-Za-z0-9\-._~+/]{20,}=*"),
+}
+
+def find_secrets(text: str) -> list[str]:
+    """Return rule names that matched. Never return the matched text itself."""
+    return [name for name, rx in _SECRET_PATTERNS.items() if rx.search(text)]
+```
+
+**Report only the rule name in any refusal message, never the matched text** —
+logging the matched string defeats the purpose.
+
+The generic `sk-/ak-` pattern has the highest false-positive rate. The
+`generic_prefixed_key` line fires on any hyphenated slug starting with those
+prefixes that is 20+ characters. The `\b` stops it matching inside words like
+`task-` or `ask-`.
+
+What these patterns do not cover: current formats for Google, Slack, Stripe and
+other vendors. Extend from the [gitleaks rules file](https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml)
+when adding new providers. See `docs/Pre-send Secret Scan Regex Patterns.md`
+in free-workers for the full research notes and known false-positive analysis.
+
 ---
 
 ## 7. Using AI tools: research protocol

@@ -1,5 +1,7 @@
 # Librarian — Phased Rollout Plan
 
+**Librarian type:** skill
+
 ## Pilot: Stock project
 
 The Stock project is the pilot because it already has a manually maintained `docs/_docs_index.md` with the "Update when editing" column. The first build targets Stock alone and validates the core loop before expanding to NMM_ollama and Gaetano.
@@ -130,7 +132,94 @@ Add `CLAUDE.md` to each project with the working rules (see `Local LLM Assistant
 
 Scan plan docs for stage tables. Add "In progress at Stage N" items to STATUS.md. Report when a stage's checklist is complete.
 
-This is the final phase because the earlier phases must be stable before adding plan-tracking on top.
+---
+
+## Phase 9 — Cross-platform distribution + project scaffolding
+
+Package Librarian so anyone on Windows, Linux, or macOS can install it with a single command and use it for their own projects. Every new project gets the same standard structure automatically.
+
+**Goals:**
+- No dependency on a specific Python environment path or existing venv
+- Works with any Ollama installation (local or remote URL override)
+- Every project Librarian manages starts with the same guide, doc types, index, and CLAUDE.md
+
+**Standard project structure (created by `librarian add-project`):**
+```
+<project>/
+  CLAUDE.md                    # project-specific, references project-guide.md
+  docs/
+    project-guide.md           # generic portable guide (shipped with Librarian)
+    _docs_index.md             # initially empty; "Update when editing" table
+    staged_implementation.md   # the 5-stage safety process
+```
+`project-guide.md` is the canonical doc all projects share. It contains:
+- The staged implementation protocol (never skip a stage)
+- Standard doc types and when to create each
+- How to start a session (read INDEX.md, check STATUS.md)
+- Working conventions (do not commit unless asked, dry-run before first write, etc.)
+When a project already has conventions in CLAUDE.md or memory.md, `librarian add-project` reads those and merges them into the new structure rather than overwriting.
+
+**Deliverables:**
+- `librarian/templates/project-guide.md` — the portable generic guide (shipped with the package)
+- `librarian/templates/CLAUDE.md` — CLAUDE.md template (references INDEX.md + project-guide.md)
+- `librarian/scaffolding.py` — `init_project(path)`: creates the standard structure, runs first index
+- `librarian add-project <path>` command: interactive — detects existing docs, asks before overwriting
+- `librarian init` command: global setup — detects Ollama, pulls models, creates `config/projects.toml`
+- `librarian doctor` command: checks all prerequisites
+- `pyproject.toml` updated: classifiers, `python_requires`, entry point published to PyPI as `librarian-index`
+- Windows: test hook installation
+- README.md install section: `pip install librarian-index` / `uv tool install librarian-index`
+
+**Acceptance test:**
+1. `librarian add-project /path/to/new/project` creates the standard structure.
+2. `docs/project-guide.md` is present and contains the staged implementation protocol.
+3. `CLAUDE.md` references INDEX.md and project-guide.md.
+4. `librarian index <project>` runs immediately after `add-project` with no errors.
+5. `pip install librarian-index` on a clean Python 3.10+ environment (Linux, macOS, Windows).
+6. `librarian doctor` passes on each platform.
+
+**Prerequisites:** Phases 1–8 complete and stable. Ollama must be installed separately (not bundled).
+
+---
+
+## Phase 10 — Project Doc Status (Kivy dashboard)
+
+A lightweight desktop app called **Project Doc Status** that shows the state of all monitored projects at a glance. Reads directly from `.llm_index/INDEX.md` and `.llm_index/STATUS.md` — no server required.
+
+**Screen layout:**
+
+```
+┌─────────────────────────────────────────────────┐
+│  Librarian                      Ollama: ● OK    │
+├──────────┬──────────┬────────────┬──────────────┤
+│  Stock   │  NMM     │  Gaetano   │  Librarian   │
+│  2 ⚠     │  0 ⚠     │  1 ⚠       │  0 ⚠         │
+│  22 docs │  37 docs │  32 docs   │  5 docs      │
+│  Last: 5m│  Last: 2h│  Last: 2h  │  Last: 5m    │
+└──────────┴──────────┴────────────┴──────────────┘
+│ Activity feed                                   │
+│  12:04  Stock — commit 3a4b1f2 → databases.md ⚠│
+│  12:03  Gaetano — indexed 32 docs               │
+└─────────────────────────────────────────────────┘
+```
+
+Clicking a project card opens a detail pane showing the project's STATUS.md content, stale docs, and recent commits.
+
+**Deliverables:**
+- `librarian/gui/app.py` — Kivy `App` subclass; `librarian dashboard` CLI command launches "Project Doc Status"
+- `librarian/gui/project_card.py` — card widget; reads INDEX.md token count + stale doc count
+- `librarian/gui/activity_feed.py` — tails `logs/changes.jsonl`
+- `librarian/gui/detail_pane.py` — renders STATUS.md as scrollable text
+- Polling interval: 30s refresh of all project cards
+
+**Acceptance test:**
+1. `librarian dashboard` opens window without errors.
+2. All 4 project cards visible with correct doc counts.
+3. ⚠ count on each card matches the number of stale docs in that project's STATUS.md.
+4. Activity feed updates within 35s of a new commit to any monitored project.
+5. Clicking a project card shows its STATUS.md content.
+
+**Prerequisites:** Phases 1–5 complete (staleness detection needed for ⚠ counts). `kivy` added to `pyproject.toml` optional deps: `librarian[gui]`.
 
 ---
 

@@ -12,6 +12,7 @@ import pytest
 from librarian.indexer import (
     classify_doc,
     extract_rules,
+    extract_protocols,
     build_index,
     _render_index,
     _token_estimate,
@@ -176,6 +177,77 @@ def test_render_index_resummaries_changed_file(fixture_project_path):
     target.write_text(target.read_text() + "\n## New section\nNew content.\n")
     build_index(proj, mock_client)
     assert mock_client.chat.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# extract_protocols
+# ---------------------------------------------------------------------------
+
+def test_extract_protocols_finds_convention_heading():
+    content = """\
+# My Guide
+
+## Working conventions
+Always commit on a clean branch.
+Run tests before merging.
+
+## Other stuff
+Nothing special here.
+"""
+    protocols = extract_protocols("guide.md", content)
+    assert len(protocols) == 1
+    assert "Working conventions" in protocols[0]["heading"]
+    assert "clean branch" in protocols[0]["summary"]
+
+
+def test_extract_protocols_finds_best_practice_heading():
+    content = """\
+# Dev Notes
+
+## Best practices for memory allocation
+Measure heap before and after each init.
+
+## Normal section
+Routine content.
+"""
+    protocols = extract_protocols("notes.md", content)
+    assert any("Best practices" in p["heading"] for p in protocols)
+
+
+def test_extract_protocols_empty_when_no_matching_headings():
+    content = """\
+# Schema Reference
+
+## Tables
+widget_id INTEGER PRIMARY KEY.
+
+## Indexes
+CREATE INDEX ...
+"""
+    protocols = extract_protocols("schema.md", content)
+    assert protocols == []
+
+
+def test_extract_protocols_source_doc_set():
+    content = "## Good practices\nUse dependency injection.\n"
+    protocols = extract_protocols("my_guide.md", content)
+    assert protocols[0]["source_doc"] == "my_guide.md"
+
+
+def test_render_index_includes_protocols_section(fixture_project_path):
+    """When rules_files has a protocol-pattern heading, section appears in INDEX.md."""
+    guide = fixture_project_path / "protocols.md"
+    guide.write_text("# Project Guide\n\n## Working conventions\nAlways dry-run before commit.\n")
+    proj = ProjectConfig(
+        name="TestProject", path=fixture_project_path, docs_dir="docs",
+        index_file="docs/_docs_index.md", rules_files=["protocols.md"], watch=True,
+    )
+    mock_client = MagicMock()
+    mock_client.chat.return_value = "A short mock summary."
+    index_path = build_index(proj, mock_client)
+    text = index_path.read_text()
+    assert "## Working protocols" in text
+    assert "Working conventions" in text
 
 
 # ---------------------------------------------------------------------------

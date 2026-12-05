@@ -76,7 +76,42 @@ librarian index Stock
 
 # Install git hooks into all monitored projects
 librarian install-hooks --all
+
+# Check which docs are stale (runs LLM comparison)
+librarian check-docs Stock
+
+# Produce a rewritten draft for a stale doc
+librarian draft-update Stock databases.md
+
+# Apply or revert a draft
+librarian apply-patch Stock databases.md
+librarian revert-patch Stock databases.md
+
+# Show open tasks from staged implementation plans
+librarian track-stages Stock
+
+# Start the MCP server (use with Claude's MCP config)
+librarian mcp-serve
 ```
+
+## MCP server (Claude integration)
+
+Add to `~/.claude.json`:
+
+```json
+{
+  "mcpServers": {
+    "librarian": {
+      "type": "stdio",
+      "command": "/path/to/Librarian/.venv/bin/librarian-mcp"
+    }
+  }
+}
+```
+
+Install the MCP extra first: `pip install -e ".[mcp]"`
+
+Available tools: `index_status`, `read_index`, `read_status`, `file_summary`, `get_chunk`, `search`, `draft_update_tool`
 
 ## How INDEX.md sections work
 
@@ -108,9 +143,11 @@ librarian install-hooks --all
 | 2 | Git hooks + change detection | Done |
 | 3 | INDEX.md generation | Done |
 | 4 | Rules/pitfalls extraction | Merged into Phase 3 |
-| 5 | Doc staleness detection (LLM-assisted diff comparison) | Next |
-| 6 | Expand to NMM\_ollama and Gaetano | Pending |
-| 7 | MCP server for Claude integration | Pending |
-| 8 | Staged implementation tracker | Pending |
+| 5 | Doc staleness detection (LLM-assisted diff comparison) | Done |
+| 6 | Expand to NMM\_ollama and Gaetano | Done |
+| 7 | MCP server for Claude integration | Done |
+| 8 | Staged implementation tracker | Done |
+| 9 | Cross-platform distribution + project scaffolding | Next |
+| 10 | Kivy dashboard | Pending |
 
 See `docs/phases.md` for the full plan.

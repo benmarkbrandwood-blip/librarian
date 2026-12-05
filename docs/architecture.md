@@ -1,5 +1,7 @@
 # Librarian — Architecture
 
+**Librarian type:** reference
+
 ## What it is
 
 A central background service that watches N git repositories, maintains a machine-generated index document per project, and flags stale documentation to Claude AI sessions — without overwriting anything without human approval.

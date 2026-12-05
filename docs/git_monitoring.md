@@ -1,5 +1,7 @@
 # Librarian — Git Monitoring and Doc-Staleness Detection
 
+**Librarian type:** skill
+
 ## Overview
 
 A git post-commit hook fires after every commit in a monitored project. Librarian reads the diff, looks up which docs "own" the changed files, and writes a staleness flag to STATUS.md. No LLM is involved until the engineer explicitly asks for a doc update.

@@ -1,5 +1,7 @@
 # Librarian — Staged Implementation Process
 
+**Librarian type:** plan
+
 ## Overview
 
 This document formalises the 5-step safety ladder the user has been applying informally. The intent: new code and new procedures are implemented in stages that increase confidence incrementally, with human sign-off between stages. No stage is skipped. No stage N+1 begins until stage N is confirmed.
@@ -138,3 +140,15 @@ _(Anything that needs retraining, schema migration, or flashing)_
 STATUS.md's "Open tasks" section is seeded from plan docs by scanning for unchecked `[ ]` items in the highest incomplete stage. The engineer advances stages by ticking off items and setting the **Status:** line.
 
 Librarian does not advance stages automatically. The only automatic action is flagging when all items in a stage are ticked and reporting "Stage N complete — ready for engineer review" in STATUS.md.
+
+---
+
+## Working conventions
+
+These rules apply to all implementation work in this project:
+
+- **Never skip a stage.** Each stage exists because the previous one has caught real problems.
+- **Stage N+1 never begins until Stage N is explicitly confirmed.** Saying "it looks fine" is not confirmation; running the acceptance criteria is.
+- **Every non-trivial feature gets a plan doc before coding starts.** The plan is the commitment; the code is the execution. If you can't write the acceptance criteria before you write the code, you don't understand the feature yet.
+- **Dry-run before first real write.** Stage 2 is not optional for anything that touches a database, live feed, hardware, or external API.
+- **The engineer advances stages; Librarian reports readiness.** Automation is a signal, not a gate.

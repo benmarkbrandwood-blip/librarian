@@ -3,7 +3,7 @@ name = "Librarian"
 path = "/home/benbrandwood/Documents/dev/Librarian"
 docs_dir = "docs"
 index_file = ""
-rules_files = []
+rules_files = ["docs/staged_implementation.md"]
 watch = true
 
 [[project]]
@@ -14,20 +14,18 @@ index_file = "docs/_docs_index.md"      # pre-existing manual index to seed from
 rules_files = []                        # rules are in docs under Known limitations/Gotchas headings
 watch = true
 
-# Expand here after Phase 5 is stable on Stock (see docs/phases.md Phase 6)
-#
-# [[project]]
-# name = "NMM_ollama"
-# path = "/home/benbrandwood/Documents/dev/NMM_ollama"
-# docs_dir = "docs"
-# index_file = ""
-# rules_files = ["memory.md", "claude.md"]
-# watch = true
-#
-# [[project]]
-# name = "Gaetano-waveshare"
-# path = "/home/benbrandwood/Documents/dev/Gaetano/ADS1293-only-waveshare"
-# docs_dir = "docs"
-# index_file = ""
-# rules_files = ["CLAUDE.md", "new-project-guide.md"]
-# watch = true
+[[project]]
+name = "NMM_ollama"
+path = "/home/benbrandwood/Documents/dev/NMM_ollama"
+docs_dir = "docs"
+index_file = ""
+rules_files = ["memory.md", "claude.md"]
+watch = true
+
+[[project]]
+name = "Gaetano-waveshare"
+path = "/home/benbrandwood/Documents/dev/Gaetano/ADS1293-only-waveshare"
+docs_dir = "docs"
+index_file = ""
+rules_files = ["CLAUDE.md", "new-project-guide.md"]
+watch = true

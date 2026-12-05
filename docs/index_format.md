@@ -1,5 +1,7 @@
 # Librarian — INDEX.md Format
 
+**Librarian type:** reference
+
 Each project gets a machine-maintained `.llm_index/INDEX.md`. Claude reads this at the start of every session instead of browsing the directory tree.
 
 The format is modelled on the Stock project's existing `docs/_docs_index.md`, which already uses the key "Update when editing" column. That column is the core mechanism: given a changed code path, grep the index to find which docs need review.
@@ -29,6 +31,14 @@ _Do not edit directly — run `librarian update Stock` to regenerate._
 | `macro_prices.py` must use 10y period — never 2y (historical regression) | adding_a_new_stock.md §1.6 + "Known limitations" | Short history silently collapses simulator window |
 | Overwrite `ensemble_builder` fit_weights with uniform α=0.5 and re-run `--no-refit-weights` | adding_a_new_stock.md §2.4 | fit_weights writes α=0 when OOF sparse and over-trusts leaky features |
 | Always check row counts of parquet files before re-download | adding_a_new_stock.md "Known limitations" | Prior incident: 2y overwrite of 10y files — pipeline degrades silently |
+
+## Working protocols
+> Conventions and practices specific to this project. Build this list over time.
+
+| Protocol | Source | Notes |
+|---|---|---|
+| Start CLAUDE.md on day one, before any code | new-project-guide.md §1 | Generic guide for Claude-assisted projects on this hardware |
+| Never skip a stage — Stage N+1 begins only after N is confirmed | staged_implementation.md | Automation is a signal, not a gate |
 
 ## Skill documents
 > Step-by-step procedures for recurring tasks.
@@ -80,6 +90,8 @@ _Do not edit directly — run `librarian update Stock` to regenerate._
 ## Section rules
 
 **Rules and pitfalls** — extracted from `CLAUDE.md`, `memory.md`, and any doc that contains a "Known limitations", "Gotchas", "Warning", or "Do not" heading. These are the most important section: they represent knowledge earned through past failures. The local LLM scans new docs and new CLAUDE.md entries for these patterns and adds them here.
+
+**Working protocols** — extracted from project-level guide files listed in `rules_files` (e.g. `new-project-guide.md`, `memory.md`). Looks for headings with "conventions", "best practices", "protocols", "how to", "working habits", "user preferences", etc. This section grows over time as the project adds its own protocol documentation. Projects with no matching headings in `rules_files` omit this section.
 
 **Skill documents** — docs that describe how to perform a recurring task (adding a stock, adding a training stage, flashing firmware). Identified by having a numbered checklist or a Stage/Step/Phase heading structure.
 

@@ -93,6 +93,8 @@ Every substantial feature or change gets a plan document in `docs/` **before
 any code is written**. This is the working practice that pays off most
 consistently.
 
+**If `docs/` already exists, write the plan there immediately** — `docs/plan-<feature>.md`. Never place a plan document at the project root. If you find one there, move it to `docs/` and update `docs/_docs_index.md` before doing anything else.
+
 ### Shape of a plan document
 
 1. **What is being asked for**, in the operator's words, before any

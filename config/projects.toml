@@ -29,3 +29,9 @@ docs_dir = "docs"
 index_file = ""
 rules_files = ["CLAUDE.md", "new-project-guide.md"]
 watch = true
+
+[[project]]
+name = "free-workers"
+path = "/home/benbrandwood/Documents/dev/free-workers"
+docs_dir = "docs"
+watch = true

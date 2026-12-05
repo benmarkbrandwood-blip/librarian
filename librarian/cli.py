@@ -84,6 +84,22 @@ def cmd_index(args: list[str]) -> None:
         print(f"  Done — {tokens} tokens: {index_path}")
 
 
+def cmd_dashboard(args: list[str]) -> None:
+    """Launch the Kivy dashboard GUI.
+
+    Usage: librarian dashboard
+    Requires: pip install -e ".[gui]"
+    """
+    try:
+        from librarian.gui.app import run_dashboard
+    except ImportError:
+        print('Error: Kivy not installed. Run: pip install -e ".[gui]"')
+        sys.exit(1)
+
+    registry = load_registry(_DEFAULT_PROJECTS)
+    run_dashboard(registry)
+
+
 def cmd_mcp_serve(args: list[str]) -> None:
     """Start the Librarian MCP server over stdio.
 
@@ -380,7 +396,7 @@ def main() -> None:
         print("Usage: librarian <command> [args]")
         print("Commands: status, init, doctor, add-project, install-hooks, index,")
         print("          post-commit, check-docs, draft-update, apply-patch,")
-        print("          revert-patch, track-stages, mcp-serve")
+        print("          revert-patch, track-stages, mcp-serve, dashboard")
         sys.exit(1)
 
     command = args[0]
@@ -400,6 +416,7 @@ def main() -> None:
         "revert-patch": cmd_revert_patch,
         "mcp-serve": cmd_mcp_serve,
         "track-stages": cmd_track_stages,
+        "dashboard": cmd_dashboard,
     }
 
     if command in commands:

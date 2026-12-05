@@ -161,10 +161,11 @@ def check_docs(project: ProjectConfig, client: OllamaClient) -> list[dict]:
             flagged[doc_name]["reason"] = reason
             new_status = "⚠⚠ Likely stale"
         else:
-            flagged[doc_name]["status"] = "⚠ Reviewed: OK"
-            new_status = "⚠ Reviewed: OK"
+            # Doc is already correct — remove entirely rather than leaving a
+            # "Reviewed: OK" entry that would never clear on its own.
+            del flagged[doc_name]
+            new_status = "cleared"
 
-        flagged[doc_name]["last_checked"] = now
         results.append({
             "doc_name": doc_name,
             "status": new_status,

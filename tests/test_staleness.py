@@ -167,7 +167,7 @@ def test_check_docs_upgrades_to_likely_stale(fixture_project_path):
     assert flagged["schema.md"]["affected_section"] == "## 1. widget_store table"
 
 
-def test_check_docs_sets_reviewed_ok(fixture_project_path):
+def test_check_docs_clears_flag_when_no_update_needed(fixture_project_path):
     proj = _make_project(fixture_project_path)
     commit = _commit_change(
         fixture_project_path,
@@ -182,9 +182,10 @@ def test_check_docs_sets_reviewed_ok(fixture_project_path):
 
     results = check_docs(proj, mock_client)
 
-    assert results[0]["status"] == "⚠ Reviewed: OK"
+    assert results[0]["status"] == "cleared"
+    # Flag should be gone entirely — correct docs don't require a doc edit to clear
     flagged = load_flagged_docs(proj)
-    assert flagged["schema.md"]["status"] == "⚠ Reviewed: OK"
+    assert "schema.md" not in flagged
 
 
 def test_check_docs_skips_already_likely_stale(fixture_project_path):

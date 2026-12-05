@@ -780,6 +780,18 @@ def build_index(
         project, client, docs_index_path, md_files, con
     )
 
+    # LLM-review flagged docs — clears flags for docs that are already correct
+    from librarian.staleness import check_docs as _check_docs
+    from librarian.watcher import _regenerate_status_md
+    checked = _check_docs(project, client)
+    if checked:
+        _regenerate_status_md(project)
+    for result in checked:
+        if result["status"] == "cleared":
+            print(f"  cleared stale flag for {result['doc_name']} — doc still correct", flush=True)
+        elif result["status"] == "⚠⚠ Likely stale":
+            print(f"  ⚠⚠ {result['doc_name']} likely stale — {result['reason']}", flush=True)
+
     # Reload file→doc map after trigger extraction may have updated _docs_index.md
     file_to_docs = parse_index(docs_index_path)
 

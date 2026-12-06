@@ -184,6 +184,8 @@ When a project already has conventions in CLAUDE.md or memory.md, `librarian add
 
 **Prerequisites:** Phases 1–8 complete and stable. Ollama must be installed separately (not bundled).
 
+**Completed: 2026-12-05.** Core deliverables built: `librarian/scaffolding.py`, `librarian add-project`, `librarian init`, `librarian doctor`, all templates (`project-guide.md`, `CLAUDE.md`, `staged_implementation.md`, `_docs_index.md`). Also built beyond plan: `librarian install-watch` / `uninstall-watch` — systemd user timer for nightly `--all` indexing. Not yet done: PyPI publish (`librarian-index`), Windows hook testing.
+
 ---
 
 ## Phase 10 — Project Doc Status (Kivy dashboard)
@@ -224,6 +226,8 @@ Clicking a project card opens a detail pane showing the project's STATUS.md cont
 5. Clicking a project card shows its STATUS.md content.
 
 **Prerequisites:** Phases 1–5 complete (staleness detection needed for ⚠ counts). `kivy` added to `pyproject.toml` optional deps: `librarian[gui]`.
+
+**Completed: 2026-12-05.** Core deliverables built: `librarian/gui/app.py`, `librarian/gui/project_card.py`, `librarian/gui/detail_pane.py`, `librarian dashboard` CLI command, 30s polling. Also built beyond plan: remove-project button (unregisters projects), Index button per card, drag-and-drop project add, detail pane shows structured stale-doc rows with coloured status badges rather than raw STATUS.md text.
 
 ---
 

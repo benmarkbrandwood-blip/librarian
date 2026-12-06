@@ -1,12 +1,14 @@
 # Librarian — Staged Implementation Process
 
-**Librarian type:** plan
+**Librarian type:** reference
 
 ## Overview
 
 This document formalises the 5-step safety ladder the user has been applying informally. The intent: new code and new procedures are implemented in stages that increase confidence incrementally, with human sign-off between stages. No stage is skipped. No stage N+1 begins until stage N is confirmed.
 
 Librarian's role: plan documents live in the project's `docs/` folder with a stage table. STATUS.md tracks which stage the work is in. The local LLM can compare the stage acceptance criteria to the code/test state and report readiness for human review.
+
+**Note:** This is a process template. The acceptance criteria below are generic examples. Active implementation plans live in each project's own `docs/plan-*.md` files.
 
 ---
 

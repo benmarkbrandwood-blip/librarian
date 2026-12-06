@@ -119,6 +119,8 @@ def scan_plan_docs(project: ProjectConfig) -> dict:
         content = md_file.read_text(encoding="utf-8", errors="replace")
         if not _STATUS_RE.search(content):
             continue  # not a stage-tracked plan doc
+        if re.search(r"\*\*Librarian type:\*\*\s*reference", content, re.IGNORECASE):
+            continue  # reference/template docs are not active plans
 
         open_tasks.extend(get_open_tasks(md_file.name, content))
         done = is_stage_complete(md_file.name, content)

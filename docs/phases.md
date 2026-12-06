@@ -97,6 +97,10 @@ _Reference: `Local LLM Assistant Plan for Claude.md` §5_
 4. `librarian apply-patch <id>` applies it cleanly to a copy of the doc.
 5. `librarian revert-patch <id>` restores the original.
 
+**Known limitations (bring-up findings):**
+
+- **False positives from example sections.** If a doc contains a section heading that matches a real heading in production code (e.g. `## Recent changes (last 14 days)` appears as an _example_ inside `index_format.md`), the LLM can flag the doc as stale when that section heading matches the reason inferred from a commit. The doc's actual content is still correct — the LLM matched the heading, not the content. Workaround: clear the flag manually from `flagged_docs.json` and re-run `librarian index`. Future fix: pass the doc's `**Librarian type:**` field to `check_doc` and skip the LLM check entirely for `type: reference` docs that contain only examples/format specs (or add a `no-stale-check` marker).
+
 ---
 
 ## Phase 6 — Expand to NMM_ollama and Gaetano

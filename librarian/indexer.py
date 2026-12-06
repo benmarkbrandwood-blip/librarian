@@ -784,8 +784,7 @@ def build_index(
     from librarian.staleness import check_docs as _check_docs
     from librarian.watcher import _regenerate_status_md
     checked = _check_docs(project, client)
-    if checked:
-        _regenerate_status_md(project)
+    _regenerate_status_md(project)
     for result in checked:
         if result["status"] == "cleared":
             print(f"  cleared stale flag for {result['doc_name']} — doc still correct", flush=True)

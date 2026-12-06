@@ -358,7 +358,92 @@ in the project's own documents, with the date.
 
 ---
 
-## 8. First-week checklist
+## 8. Free Workers
+
+Free Workers routes small, well-defined tasks to free-tier AI APIs and local
+Ollama, so Claude spends fewer tokens on routine work. It lives at
+`/home/benbrandwood/Documents/dev/free-workers`. The router enforces privacy
+gates, quota limits, and circuit breakers automatically. Claude stays in
+control: it writes the task, reads the diff, and decides what to keep.
+
+**Hard constraint:** Free Workers never uses a paid provider. When quota is
+exhausted it stops and reports — it never falls back to a paid model.
+
+The authoritative reference is `free-workers/CLAUDE.md`. Read it at the start
+of any free-workers session. This section covers what every project needs to know.
+
+### When to use it
+
+Good tasks: docstrings, type-hint passes, identifier renames, plain-text
+summaries, test stubs, format passes — single-file, easy to verify.
+
+Do not delegate: design decisions, multi-file refactors, security code, auth
+logic, cryptography, or anything classified **P0** (sensitive). When in doubt,
+classify as P0 and do the task yourself.
+
+### Provider status (2026-12-06)
+
+| Provider | Status | Quota | Notes |
+|---|---|---|---|
+| Ollama (llama3.1:8b) | Enabled — local | Unlimited | GPU lock required (see below) |
+| Groq (Llama 3) | Enabled — API | 1 000 RPD / 200 K TPD | No training on data; no payment card required |
+| OpenRouter `:free` | Disabled | 50 RPD / 20 RPM | Free models return null content; re-enable when a working model is confirmed |
+| Gemini | Disabled | — | Trains on data by default; account verification needed |
+| Cloudflare | Disabled | — | `CLOUDFLARE_ACCOUNT_ID` missing from `.env` |
+| Copilot CLI | Disabled | — | Free quota unverified; credit meter only |
+| Kiro CLI | Disabled | — | Requires training opt-out before first use |
+| Grok CLI | Disabled | — | xAI ToS requires review before enabling |
+| Cerebras | Dropped | — | Requires a payment card |
+| Mistral | Dropped | — | No free API tier exists |
+
+Current status is tracked in `free-workers/CLAUDE.md` §7. Check there for the
+latest before enabling a new provider.
+
+### Privacy levels
+
+| Level | Use for | Allowed providers |
+|---|---|---|
+| P0 | Sensitive: PII, secrets, private data | Local Ollama only |
+| P1 | Private hobby project | Local + Groq + opt-out CLIs |
+| P2 | Public content, no sensitive data | Any enabled provider |
+
+Unlabelled tasks default to **P0**. Add `"privacy": "p1"` or `"privacy": "p2"`
+to the task JSON only after confirming no sensitive content is present.
+
+### GPU lock for local calls
+
+Before any direct Ollama call, take the shared GPU lock so Librarian indexing
+is not interrupted:
+
+```bash
+flock -x ~/.cache/llm-gpu.lock <your-command>
+```
+
+Free Workers acquires this lock internally. Only take it manually if calling
+Ollama directly outside of `fw run`.
+
+### Workflow
+
+Use the MCP tools when the MCP server is running (`python -m fw.mcp_server`);
+they keep output in structured state. CLI equivalents are shown in brackets.
+
+1. **`fw_status`** (`fw status`) — check quota before delegating. If exhausted, do the task directly.
+2. **`fw_run(task_json)`** (`fw run <request.json>`) — delegate the task. Add `"allow_scarce": true` only for scarce providers (Copilot, Kiro).
+3. **`fw_review(run_id)`** (`fw review <id>`) — read the diff. This step is mandatory.
+4. **`fw_apply(run_id)`** (`fw apply <id>`) — apply if the diff is correct. Run tests after.
+5. **`fw_discard(run_id)`** (`fw discard <id>`) — discard if the output is wrong.
+
+### Rules
+
+- If a worker fails twice on the same task, do it yourself. Do not retry further.
+- Use scarce providers (Copilot, Kiro) at most once per session unless asked.
+- After applying a worker result, run `librarian index <project>` if any docs changed.
+- Keep a one-line note per delegated run: task, provider, accepted or discarded.
+- Do not commit unless asked.
+
+---
+
+## 9. First-week checklist
 
 Roughly in order. The first few are about an hour and would have saved most of
 a typical first week.

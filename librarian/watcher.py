@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -162,18 +164,47 @@ def _regenerate_status_md(project: ProjectConfig) -> None:
     project.status_md_path.write_text("\n".join(lines), encoding="utf-8")
 
 
-HOOK_SCRIPT = """\
-#!/bin/bash
+_HOOK_SCRIPT = """\
+#!/bin/sh
 # post-commit hook — installed by Librarian; do not edit
 LIBRARIAN_PROJECT="{project_name}"
-LIBRARIAN_ROOT="{librarian_root}"
-"$LIBRARIAN_ROOT/.venv/bin/librarian" post-commit "$LIBRARIAN_PROJECT" "$(git rev-parse HEAD)" \\
+"{librarian_exe}" post-commit "$LIBRARIAN_PROJECT" "$(git rev-parse HEAD)" \\
     || echo "[librarian] hook failed — check ~/.librarian/errors.log" >&2
 exit 0
 """
 
 
-def install_hook(project: ProjectConfig, librarian_root: Path) -> Path:
+def _msys2_path(p: str) -> str:
+    """Convert a Windows absolute path to MSYS2/Git-Bash POSIX form.
+
+    C:\\foo\\bar  →  /c/foo/bar
+    Git for Windows runs hooks via its bundled sh; paths must be in this form.
+    """
+    s = p.replace("\\", "/")
+    if len(s) >= 2 and s[1] == ":":
+        s = "/" + s[0].lower() + s[2:]
+    return s
+
+
+def _find_librarian_exe() -> str:
+    """Return the absolute path to the librarian executable as a sh-safe string.
+
+    Uses shutil.which so it works for both dev checkouts (.venv/bin/librarian)
+    and pip/pipx/uv-installed packages (wherever the shim was placed).
+    On Windows, converts the path to MSYS2 format for use inside a sh script.
+    """
+    exe = shutil.which("librarian")
+    if not exe:
+        raise RuntimeError(
+            "librarian not found in PATH — cannot write hook. "
+            "Ensure the librarian command is on PATH before installing hooks."
+        )
+    if sys.platform == "win32":
+        return _msys2_path(exe)
+    return exe
+
+
+def install_hook(project: ProjectConfig) -> Path:
     """Write the post-commit hook into the project's .git/hooks/ directory."""
     hooks_dir = project.path / ".git" / "hooks"
     if not hooks_dir.exists():
@@ -181,11 +212,12 @@ def install_hook(project: ProjectConfig, librarian_root: Path) -> Path:
 
     hook_path = hooks_dir / "post-commit"
     hook_path.write_text(
-        HOOK_SCRIPT.format(
+        _HOOK_SCRIPT.format(
             project_name=project.name,
-            librarian_root=str(librarian_root),
+            librarian_exe=_find_librarian_exe(),
         ),
         encoding="utf-8",
     )
-    hook_path.chmod(0o755)
+    if sys.platform != "win32":
+        hook_path.chmod(0o755)
     return hook_path

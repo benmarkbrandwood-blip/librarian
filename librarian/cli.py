@@ -47,7 +47,7 @@ def cmd_install_hooks(args: list[str]) -> None:
 
     for proj in targets:
         try:
-            hook_path = install_hook(proj, _LIBRARIAN_ROOT)
+            hook_path = install_hook(proj)
             print(f"  {proj.name}: hook installed at {hook_path}")
         except FileNotFoundError as e:
             print(f"  {proj.name}: SKIP — {e}")
@@ -222,6 +222,24 @@ def cmd_track_stages(args: list[str]) -> None:
             print(f"  {item['doc']} — Stage {item['stage']} complete")
 
 
+_REQUIRED_MODELS = ["qwen3:4b-instruct", "nomic-embed-text"]
+
+_INSTALL_INSTRUCTIONS = """\
+Librarian requires the following external dependencies (not installed by pip):
+
+  Python 3.10+   https://www.python.org/downloads/
+  Git            https://git-scm.com/downloads  (Git for Windows includes sh, needed for hooks)
+  Ollama         https://ollama.com/download
+
+After installing Ollama, pull the required models:
+  ollama pull qwen3:4b-instruct
+  ollama pull nomic-embed-text
+
+Then start the server (or enable the system service):
+  ollama serve
+"""
+
+
 def cmd_doctor(args: list[str]) -> None:
     """Check all prerequisites for Librarian.
 
@@ -229,47 +247,79 @@ def cmd_doctor(args: list[str]) -> None:
     """
     import shutil
 
+    print(_INSTALL_INSTRUCTIONS)
+    print("Checking installed dependencies...\n")
+
     ok = True
 
     # Python version
     major, minor = sys.version_info[:2]
     if (major, minor) >= (3, 10):
-        print(f"  OK  Python {major}.{minor}")
+        print(f"  OK    Python {major}.{minor}")
     else:
-        print(f"  FAIL  Python {major}.{minor} — requires 3.10+")
+        print(f"  FAIL  Python {major}.{minor} — requires 3.10+  →  https://www.python.org/downloads/")
         ok = False
 
-    # Ollama CLI or server
+    # Git
+    git_bin = shutil.which("git")
+    if git_bin:
+        print(f"  OK    git found at {git_bin}")
+    else:
+        print("  FAIL  git not found in PATH — required for hooks  →  https://git-scm.com/downloads")
+        ok = False
+
+    # Ollama CLI
     ollama_bin = shutil.which("ollama")
     if ollama_bin:
-        print(f"  OK  ollama found at {ollama_bin}")
+        print(f"  OK    ollama CLI found at {ollama_bin}")
     else:
-        print("  WARN  ollama not found in PATH — install from https://ollama.com/")
+        print("  WARN  ollama CLI not found in PATH  →  https://ollama.com/download")
 
     # Ollama server reachable
     from librarian.client import OllamaClient
     client = OllamaClient(config_path=str(_DEFAULT_CONFIG))
-    if client.is_available():
-        print("  OK  Ollama server responding at localhost:11434")
+    server_ok = client.is_available()
+    if server_ok:
+        print("  OK    Ollama server responding at localhost:11434")
     else:
-        print("  FAIL  Ollama server not responding — run: ollama serve")
+        print("  FAIL  Ollama server not responding  →  run: ollama serve")
         ok = False
+
+    # Required models
+    if server_ok:
+        try:
+            import httpx as _httpx
+            resp = _httpx.get("http://localhost:11434/api/tags", timeout=5)
+            installed_tags = {m["name"] for m in resp.json().get("models", [])}
+            for model in _REQUIRED_MODELS:
+                # Match exact name or any tagged variant (e.g. qwen3:4b-instruct-q4_K_M)
+                if any(t == model or t.startswith(model + ":") or t.startswith(model + "-") for t in installed_tags):
+                    print(f"  OK    model {model}")
+                else:
+                    print(f"  FAIL  model {model} not found  →  run: ollama pull {model}")
+                    ok = False
+        except Exception:
+            print("  SKIP  model check — could not query Ollama tags endpoint")
+    else:
+        for model in _REQUIRED_MODELS:
+            print(f"  SKIP  model {model} — Ollama server not running")
 
     # projects.toml
     if _DEFAULT_PROJECTS.exists():
-        print(f"  OK  projects.toml found at {_DEFAULT_PROJECTS}")
+        print(f"  OK    projects.toml found at {_DEFAULT_PROJECTS}")
     else:
-        print(f"  WARN  no projects.toml at {_DEFAULT_PROJECTS} — run: librarian init")
+        print(f"  WARN  no projects.toml at {_DEFAULT_PROJECTS}  →  run: librarian init")
 
     # MCP package
     try:
         import mcp  # noqa: F401
-        print("  OK  mcp package installed")
+        print("  OK    mcp package installed")
     except ImportError:
-        print("  WARN  mcp package not installed — run: pip install -e \".[mcp]\"")
+        print("  WARN  mcp package not installed  →  run: pip install \"librarian-index[mcp]\"")
 
+    print()
     if ok:
-        print("[librarian] doctor: all required checks passed")
+        print("[librarian] doctor: all checks passed")
     else:
         print("[librarian] doctor: some checks failed — see above")
         sys.exit(1)

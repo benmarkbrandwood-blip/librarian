@@ -106,18 +106,22 @@ def test_process_commit_appends_multiple_commits(fixture_project_path):
 # install_hook
 # ---------------------------------------------------------------------------
 
-def test_install_hook_creates_executable(fixture_project_path, tmp_path):
-    # Reinit .git so hooks dir exists
+def test_install_hook_creates_executable(fixture_project_path, tmp_path, monkeypatch):
+    # Patch shutil.which so the test doesn't depend on librarian being on PATH
+    monkeypatch.setattr("librarian.watcher.shutil.which", lambda _: str(tmp_path / "librarian"))
     proj = _make_project(fixture_project_path)
-    hook_path = install_hook(proj, librarian_root=tmp_path)
+    hook_path = install_hook(proj)
     assert hook_path.exists()
-    assert hook_path.stat().st_mode & 0o111  # executable bit set
+    import sys
+    if sys.platform != "win32":
+        assert hook_path.stat().st_mode & 0o111  # executable bit set
     content = hook_path.read_text()
     assert "SampleProject" in content
     assert "post-commit" in content
 
 
-def test_install_hook_no_git_dir(tmp_path):
+def test_install_hook_no_git_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr("librarian.watcher.shutil.which", lambda _: str(tmp_path / "librarian"))
     non_git = tmp_path / "not_a_repo"
     non_git.mkdir()
     proj = ProjectConfig(
@@ -125,4 +129,4 @@ def test_install_hook_no_git_dir(tmp_path):
         index_file="", rules_files=[], watch=True,
     )
     with pytest.raises(FileNotFoundError):
-        install_hook(proj, librarian_root=tmp_path)
+        install_hook(proj)

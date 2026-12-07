@@ -113,6 +113,79 @@ Install the MCP extra first: `pip install -e ".[mcp]"`
 
 Available tools: `index_status`, `read_index`, `read_status`, `file_summary`, `get_chunk`, `search`, `draft_update_tool`
 
+## Project guide (directing Claude sessions)
+
+Every project Librarian manages gets a `docs/project-guide.md` created by
+`librarian add-project`. It is a generic, portable guide — the project-specific
+constraints live in `CLAUDE.md` at the repo root. Together, these two files tell
+Claude how to work in a project without reading the entire codebase.
+
+### Session startup
+
+Each guide instructs Claude to do four things at the start of every session:
+
+1. Read `CLAUDE.md` — live project constraints, architecture, known issues.
+2. Read `.llm_index/INDEX.md` — all docs, rules, open plans, recent changes.
+3. Read `.llm_index/STATUS.md` — open tasks, stale doc flags, recent commits.
+4. If anything is flagged ⚠⚠ Likely stale, read that doc before touching its code.
+
+After any context compaction, the guide instructs Claude to re-read both
+`CLAUDE.md` and `project-guide.md` in full — the compaction summary preserves
+the thread of the work but not the constraints.
+
+### Plan documents and staged implementation
+
+Every substantial feature or change gets a plan document in `docs/` **before
+any code is written**. Each plan document has:
+
+- Numbered stages with acceptance criteria at each stage.
+- A `**Status:** Stage N — <description>` line that Librarian tracks.
+- Results appended in-place as each stage completes, so the document becomes
+  the record.
+
+The five-stage safety process (see `docs/staged_implementation.md`):
+
+| Stage | What happens | Regression gate |
+|---|---|---|
+| 1 — Prototype | Build in isolation, no production dependencies | Code runs, happy path matches intent |
+| 2 — Dry run | Run against real data, all writes disabled | Log shows expected actions; no exceptions |
+| 3 — Test and measure | Automated tests + metrics vs baseline | All existing tests pass; new tests cover core logic |
+| 4 — Implement in copy | Integrate into branch or backup | Main tests still pass on the copy; diff reviewed |
+| 5 — Implement in main | Merge only after Stage 4 sign-off | Backup exists; all tests pass on main |
+
+The rule that cannot be skipped: **dry-run before the first write, commit
+before moving to the next stage.** Each stage commit is a free rollback point.
+
+Librarian scans plan docs for unchecked `[ ]` items in the current stage and
+surfaces them in STATUS.md. When all items in a stage are ticked, Librarian
+flags the stage as complete and ready for review — but it never advances stages
+automatically.
+
+### Working conventions
+
+The guide carries a standard set of conventions into every project:
+
+- **Don't commit unless asked.** Check, explain, and confirm first.
+- **Dry-run before the first write.** Show what will happen and get confirmation.
+- **Keep diffs small.** One change at a time; a diff too large to read cannot
+  be reviewed.
+- **Read the code before making architectural claims.** Open the file; grep for
+  the function.
+
+Project-specific overrides go in `CLAUDE.md`. When the two conflict, `CLAUDE.md`
+wins.
+
+### Free Workers (§8 of the guide)
+
+The guide includes a §8 "Free Workers" section covering how to delegate small,
+routine tasks (docstrings, type hints, renames, summaries) to free-tier AI APIs
+rather than consuming Claude tokens. The router enforces privacy gates (P0–P2)
+and quota limits automatically; Claude writes the task, reads the diff, and
+decides what to apply. See `docs/project-guide.md §8` in any project, or
+`librarian/templates/project-guide.md` for the canonical template.
+
+---
+
 ## How INDEX.md sections work
 
 | Section | Source | LLM? |
@@ -147,7 +220,7 @@ Available tools: `index_status`, `read_index`, `read_status`, `file_summary`, `g
 | 6 | Expand to NMM\_ollama and Gaetano | Done |
 | 7 | MCP server for Claude integration | Done |
 | 8 | Staged implementation tracker | Done |
-| 9 | Cross-platform distribution + project scaffolding | Next |
-| 10 | Kivy dashboard | Pending |
+| 9 | Cross-platform distribution + project scaffolding | Done |
+| 10 | Kivy dashboard | Done |
 
 See `docs/phases.md` for the full plan.

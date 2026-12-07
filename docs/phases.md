@@ -184,7 +184,7 @@ When a project already has conventions in CLAUDE.md or memory.md, `librarian add
 
 **Prerequisites:** Phases 1–8 complete and stable. Ollama must be installed separately (not bundled).
 
-**Completed: 2026-12-05.** Core deliverables built: `librarian/scaffolding.py`, `librarian add-project`, `librarian init`, `librarian doctor`, all templates (`project-guide.md`, `CLAUDE.md`, `staged_implementation.md`, `_docs_index.md`). Also built beyond plan: `librarian install-watch` / `uninstall-watch` — systemd user timer for nightly `--all` indexing. Not yet done: PyPI publish (`librarian-index`), Windows hook testing.
+**Completed: 2026-12-05.** Core deliverables built: `librarian/scaffolding.py`, `librarian add-project`, `librarian init`, `librarian doctor`, all templates (`project-guide.md`, `CLAUDE.md`, `staged_implementation.md`, `_docs_index.md`). Also built beyond plan: `librarian install-watch` / `uninstall-watch` — systemd user timer for nightly `--all` indexing. **Published to PyPI as `librarian-index` 2026-12-08.** Windows hook testing remains unverified.
 
 ---
 

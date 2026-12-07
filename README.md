@@ -21,30 +21,58 @@ Each project gets two generated files in `.llm_index/`:
 - **`INDEX.md`** — rules/pitfalls, skill docs, plan docs, reference docs, recent changes, hotspot files
 - **`STATUS.md`** — recent commits, ⚠ stale doc flags, open tasks
 
+## Install
+
+```bash
+pip install librarian-index
+# or
+uv tool install librarian-index
+```
+
 ## Requirements
 
 - Python 3.10+
-- [Ollama](https://ollama.com/) running locally with:
+- [Git](https://git-scm.com/downloads) — Git for Windows includes the sh runtime needed for hooks
+- [Ollama](https://ollama.com/download) running locally with:
   - `qwen3:4b-instruct` (summaries)
-  - `nomic-embed-text` (embeddings, Phase 7+)
+  - `nomic-embed-text` (embeddings)
 
 ## Setup
 
+**Linux / macOS**
+
 ```bash
-# 1. Create venv and install
-python3 -m venv .venv
-.venv/bin/pip install -e .
+# 1. Pull required Ollama models
+ollama pull qwen3:4b-instruct
+ollama pull nomic-embed-text
 
-# 2. Pull required Ollama models
-ollama pull nomic-embed-text   # qwen3:4b-instruct assumed already present
+# 2. Check everything is in place
+librarian doctor
 
-# 3. Edit config/projects.toml to add your projects (see below)
+# 3. Set up your first project
+librarian init
+librarian add-project /path/to/your/project
 
 # 4. Install git hooks
-.venv/bin/librarian install-hooks --all
+librarian install-hooks --all
+```
 
-# 5. Check everything
-.venv/bin/librarian status
+**Windows** (run in PowerShell or Command Prompt)
+
+```bat
+:: 1. Pull required Ollama models
+ollama pull qwen3:4b-instruct
+ollama pull nomic-embed-text
+
+:: 2. Check everything is in place
+librarian doctor
+
+:: 3. Set up your first project
+librarian init
+librarian add-project C:\path\to\your\project
+
+:: 4. Install git hooks (requires Git for Windows)
+librarian install-hooks --all
 ```
 
 ## Configuration

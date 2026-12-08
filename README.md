@@ -1,5 +1,7 @@
 # Librarian
 
+[![PyPI](https://img.shields.io/pypi/v/librarian-index)](https://pypi.org/project/librarian-index/)
+
 A local service that watches your git repositories, maintains a machine-generated index document per project, and flags stale documentation to Claude AI sessions — without overwriting anything without your approval.
 
 ## What it does

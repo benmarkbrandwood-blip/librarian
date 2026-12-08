@@ -29,6 +29,44 @@ from librarian.client import OllamaClient
 
 _POLL_INTERVAL = 30  # seconds
 
+_TIMER_FILE = Path.home() / ".config" / "systemd" / "user" / "librarian-watch.timer"
+
+
+def _timer_state() -> str:
+    """Return current schedule as a human label, or 'Off'."""
+    import subprocess
+    r = subprocess.run(
+        ["systemctl", "--user", "is-active", "librarian-watch.timer"],
+        capture_output=True, text=True,
+    )
+    if r.stdout.strip() != "active":
+        return "Off"
+    if not _TIMER_FILE.exists():
+        return "On"
+    content = _TIMER_FILE.read_text()
+    if "OnUnitActiveSec=15min" in content:
+        return "15 min"
+    if "OnUnitActiveSec=60min" in content:
+        return "60 min"
+    if "OnCalendar" in content:
+        return "Nightly"
+    return "On"
+
+
+def _apply_schedule(choice: str) -> None:
+    """Install or remove the watch timer based on the user's choice."""
+    import shutil
+    import subprocess
+    librarian = shutil.which("librarian") or "librarian"
+    if choice == "Off":
+        subprocess.run([librarian, "uninstall-watch"], capture_output=True)
+    elif choice == "15 min":
+        subprocess.run([librarian, "install-watch", "--interval", "15"], capture_output=True)
+    elif choice == "60 min":
+        subprocess.run([librarian, "install-watch", "--interval", "60"], capture_output=True)
+    else:  # Nightly
+        subprocess.run([librarian, "install-watch"], capture_output=True)
+
 
 class DashboardLayout(BoxLayout):
     def __init__(self, registry: Registry, ollama_client: OllamaClient,
@@ -44,13 +82,21 @@ class DashboardLayout(BoxLayout):
         header.add_widget(Label(
             text="[b]Librarian[/b]",
             markup=True,
-            size_hint=(0.5, 1),
+            size_hint=(0.4, 1),
             halign="left",
         ))
+        self._schedule_btn = Button(
+            text=f"⏱ {_timer_state()}",
+            size_hint=(0.25, 0.85),
+            font_size="12sp",
+            background_color=(0.2, 0.3, 0.5, 1),
+        )
+        self._schedule_btn.bind(on_press=self._show_schedule_dialog)
+        header.add_widget(self._schedule_btn)
         self._ollama_label = Label(
             text="",
             markup=True,
-            size_hint=(0.5, 1),
+            size_hint=(0.35, 1),
             halign="right",
         )
         header.add_widget(self._ollama_label)
@@ -111,6 +157,37 @@ class DashboardLayout(BoxLayout):
 
         self._selected_project = None
         self.refresh()
+
+    def _show_schedule_dialog(self, *_) -> None:
+        content = BoxLayout(orientation="vertical", padding=12, spacing=8)
+        content.add_widget(Label(
+            text="[b]Auto-index schedule[/b]",
+            markup=True,
+            size_hint=(1, None),
+            height=28,
+        ))
+        content.add_widget(Label(
+            text="Idle runs cost nothing — unchanged files\nhit the cache with no Ollama calls.",
+            size_hint=(1, None),
+            height=40,
+            font_size="11sp",
+            halign="center",
+            color=(0.7, 0.7, 0.7, 1),
+        ))
+        popup = Popup(title="", content=content, size_hint=(None, None), size=(300, 280),
+                      separator_height=0)
+        for choice in ("15 min", "60 min", "Nightly", "Off"):
+            btn = Button(text=choice, size_hint=(1, None), height=40)
+            def _on_choice(_, c=choice, p=popup):
+                threading.Thread(target=_apply_schedule, args=(c,), daemon=True).start()
+                p.dismiss()
+                Clock.schedule_once(lambda _dt: self._update_schedule_btn(), 1.5)
+            btn.bind(on_press=_on_choice)
+            content.add_widget(btn)
+        popup.open()
+
+    def _update_schedule_btn(self) -> None:
+        self._schedule_btn.text = f"⏱ {_timer_state()}"
 
     def refresh(self, *_):
         self._refresh_ollama_status()

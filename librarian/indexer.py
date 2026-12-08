@@ -766,6 +766,21 @@ def build_index(
             all_rules.extend(extract_rules(rf_path.name, content))
             all_protocols.extend(extract_protocols(rf_path.name, content))
 
+    # Scan Python source files (AST docstring extraction — no LLM)
+    from librarian.py_indexer import extract_py_docstrings, scan_py_files
+    py_files = scan_py_files(project.path)
+    source_indexed = 0
+    for py_file in py_files:
+        content = py_file.read_text(encoding="utf-8", errors="replace")
+        h = _file_hash(content)
+        if _get_cached_summary(con, str(py_file), h) is None:
+            summary = extract_py_docstrings(py_file)
+            if summary:
+                _cache_summary(con, str(py_file), h, "source", summary)
+                source_indexed += 1
+    if source_indexed:
+        print(f"  indexed {source_indexed} Python source file(s)", flush=True)
+
     # Deduplicate rules by rule_text prefix
     seen: set[str] = set()
     unique_rules = []

@@ -398,19 +398,32 @@ def cmd_add_project(args: list[str]) -> None:
 
 _WATCH_SERVICE = """\
 [Unit]
-Description=Librarian — nightly index and stale-doc review for all watched projects
+Description=Librarian — periodic index and stale-doc review for all watched projects
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory={librarian_root}
 ExecStart={librarian_bin} index --all
 StandardOutput=journal
 StandardError=journal
 """
 
-_WATCH_TIMER = """\
+_WATCH_TIMER_INTERVAL = """\
+[Unit]
+Description=Librarian index timer — fires every {interval_min} minute(s)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={interval_min}min
+RandomizedDelaySec=30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+
+_WATCH_TIMER_NIGHTLY = """\
 [Unit]
 Description=Librarian nightly index — reviews all watched projects for stale docs
 
@@ -425,16 +438,33 @@ WantedBy=timers.target
 
 
 def cmd_install_watch(args: list[str]) -> None:
-    """Install a systemd user timer that re-indexes all watched projects nightly.
+    """Install a systemd user timer that re-indexes all watched projects.
 
-    Usage: librarian install-watch [--hour N]
+    Usage: librarian install-watch [--interval N] [--hour N]
 
-    --hour N   UTC hour to run (default: 2, i.e. 02:00 UTC)
+    --interval N   Re-index every N minutes (e.g. 15). Idle runs cost nothing
+                   because unchanged files are served from cache with no LLM calls.
+    --hour N       Nightly mode: run once daily at this UTC hour (default: 2).
+                   Cannot be combined with --interval.
+
+    If neither flag is given, defaults to nightly at 02:00 UTC.
     """
+    import shutil
     import subprocess
 
+    interval_min: int | None = None
     hour = 2
-    if "--hour" in args:
+
+    if "--interval" in args:
+        idx = args.index("--interval")
+        try:
+            interval_min = int(args[idx + 1])
+            if interval_min < 1:
+                raise ValueError
+        except (IndexError, ValueError):
+            print("Error: --interval requires a positive integer (minutes)")
+            sys.exit(1)
+    elif "--hour" in args:
         idx = args.index("--hour")
         try:
             hour = int(args[idx + 1])
@@ -442,7 +472,7 @@ def cmd_install_watch(args: list[str]) -> None:
             print("Error: --hour requires an integer argument")
             sys.exit(1)
 
-    librarian_bin = str(_LIBRARIAN_ROOT / ".venv" / "bin" / "librarian")
+    librarian_bin = shutil.which("librarian") or str(_LIBRARIAN_ROOT / ".venv" / "bin" / "librarian")
     systemd_dir = Path.home() / ".config" / "systemd" / "user"
     systemd_dir.mkdir(parents=True, exist_ok=True)
 
@@ -450,13 +480,18 @@ def cmd_install_watch(args: list[str]) -> None:
     timer_path   = systemd_dir / "librarian-watch.timer"
 
     service_path.write_text(
-        _WATCH_SERVICE.format(librarian_root=str(_LIBRARIAN_ROOT), librarian_bin=librarian_bin),
+        _WATCH_SERVICE.format(librarian_bin=librarian_bin),
         encoding="utf-8",
     )
-    timer_path.write_text(
-        _WATCH_TIMER.format(hour=hour),
-        encoding="utf-8",
-    )
+
+    if interval_min is not None:
+        timer_text = _WATCH_TIMER_INTERVAL.format(interval_min=interval_min)
+        schedule_desc = f"every {interval_min} minute(s)"
+    else:
+        timer_text = _WATCH_TIMER_NIGHTLY.format(hour=hour)
+        schedule_desc = f"nightly at {hour:02d}:00 UTC"
+
+    timer_path.write_text(timer_text, encoding="utf-8")
     print(f"  wrote {service_path}")
     print(f"  wrote {timer_path}")
 
@@ -469,7 +504,7 @@ def cmd_install_watch(args: list[str]) -> None:
             print(f"  ERROR running {' '.join(cmd)}:\n{result.stderr.strip()}")
             sys.exit(1)
 
-    print(f"[librarian] watch timer installed — runs nightly at {hour:02d}:00 UTC")
+    print(f"[librarian] watch timer installed — runs {schedule_desc}")
     print("  Next fire: run 'systemctl --user list-timers librarian-watch.timer' to check")
 
 

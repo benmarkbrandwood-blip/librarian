@@ -82,7 +82,12 @@ librarian install-hooks --all
 
 ## Configuration
 
-**`config/projects.toml`** — list of monitored projects:
+After `librarian init`, configuration lives in:
+
+- **`~/.config/librarian/projects.toml`** — list of monitored projects
+- **`~/.config/librarian/librarian.toml`** — Ollama settings and index tuning (optional; defaults are sensible)
+
+Override the directory with `LIBRARIAN_HOME=/path/to/dir`. When running from a source checkout, `config/projects.toml` in the repo root is used as a fallback if the user config file doesn't exist.
 
 ```toml
 [[project]]
@@ -95,8 +100,6 @@ watch = true
 ```
 
 `rules_files` is optional. Projects where rules are embedded in docs under "Known limitations / Gotchas" headings (rather than a central rules file) can leave it empty — Librarian's heading scanner picks them up automatically.
-
-**`config/librarian.toml`** — Ollama settings and index tuning (defaults are sensible).
 
 ## Usage
 

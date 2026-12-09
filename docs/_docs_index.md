@@ -8,6 +8,7 @@
 | Doc | Type | Update when editing |
 |---|---|---|
 | architecture.md | reference | librarian/watcher.py, librarian/indexer.py, librarian/doc_mapper.py, librarian/summariser.py, config/projects.toml |
+| improvement_commentary.md | reference | librarian/staleness.py, librarian/mcp_server.py, librarian/client.py, librarian/config.py, librarian/gpu_lock.py, librarian/py_indexer.py, librarian/startup.py |
 | git_monitoring.md | skill | librarian/watcher.py, librarian/doc_mapper.py, librarian/indexer.py, librarian/registry.py, librarian/templates/__init__.py, librarian/mcp_server.py, librarian/startup.py, librarian/stage_tracker.py, librarian/staleness.py |
 | index_format.md | reference | librarian/indexer.py, librarian/summariser.py, librarian/doc_mapper.py, librarian/registry.py, librarian/stage_tracker.py, librarian/staleness.py, librarian/watcher.py |
 | phases.md | skill | librarian/client.py, config/projects.toml, librarian/registry.py, librarian/watcher.py, librarian/doc_mapper.py, librarian/indexer.py, librarian/summariser.py |

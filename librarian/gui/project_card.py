@@ -28,11 +28,14 @@ class ProjectCard(BoxLayout):
         self._on_remove = on_remove
 
         stale = summary["stale"]
+        reviewed = summary.get("reviewed_ok", 0)
         docs = summary["docs"]
         watching = "👁" if summary["watching"] else " "
 
-        stale_color = "ff4444" if stale > 0 else "88bb88"
+        stale_color = "ff4444" if stale > 0 else "44cc44"
         stale_text = f"[color={stale_color}]{stale} stale[/color]"
+        if stale == 0 and reviewed > 0:
+            stale_text += f"  [color=ffaa33]⚑{reviewed}[/color]"
 
         last = summary["last_indexed"]
         last_str = last[:10] if last else "not indexed"

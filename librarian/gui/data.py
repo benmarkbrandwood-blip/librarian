@@ -19,6 +19,14 @@ def stale_count(proj: ProjectConfig) -> int:
     return sum(1 for v in load_flagged_docs(proj).values() if is_active_flag(v))
 
 
+def reviewed_ok_count(proj: ProjectConfig) -> int:
+    """Number of docs that passed LLM review and are waiting for a new commit."""
+    return sum(
+        1 for v in load_flagged_docs(proj).values()
+        if v.get("status") == "reviewed_ok"
+    )
+
+
 def doc_count(proj: ProjectConfig) -> int:
     """Number of .md files in the project's docs directory."""
     if not proj.docs_path.exists():
@@ -67,6 +75,7 @@ def project_summary(proj: ProjectConfig) -> dict:
         "name": proj.name,
         "path": str(proj.path),
         "stale": stale_count(proj),
+        "reviewed_ok": reviewed_ok_count(proj),
         "docs": doc_count(proj),
         "last_indexed": last_indexed(proj),
         "watching": proj.watch,

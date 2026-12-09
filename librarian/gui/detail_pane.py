@@ -13,6 +13,7 @@ from librarian.staleness import is_active_flag, load_flagged_docs
 _STATUS_COLORS = {
     "⚠⚠ Likely stale": "ff4444",
     "⚠ Review":        "ffaa33",
+    "reviewed_ok":     "ffaa33",
 }
 _SECTION_BG = (0.12, 0.12, 0.16, 1)
 
@@ -56,9 +57,11 @@ class DetailPane(BoxLayout):
         self.add_widget(scroll)
 
     def show_project(self, proj: ProjectConfig) -> None:
-        flagged = {k: v for k, v in load_flagged_docs(proj).items() if is_active_flag(v)}
+        all_flagged = load_flagged_docs(proj)
+        active = {k: v for k, v in all_flagged.items() if is_active_flag(v)}
+        reviewed = {k: v for k, v in all_flagged.items() if v.get("status") == "reviewed_ok"}
 
-        stale_count = len(flagged)
+        stale_count = len(active)
         self._header.text = (
             f"[b]{proj.name}[/b]  —  "
             + (f"[color=ff4444]{stale_count} stale[/color]" if stale_count
@@ -66,7 +69,7 @@ class DetailPane(BoxLayout):
         )
 
         self._stale_box.clear_widgets()
-        if flagged:
+        if active:
             self._stale_box.add_widget(Label(
                 text="[b]Stale docs[/b]",
                 markup=True,
@@ -75,8 +78,20 @@ class DetailPane(BoxLayout):
                 halign="left",
                 font_size="11sp",
             ))
-            for doc_name, data in flagged.items():
+            for doc_name, data in active.items():
                 self._stale_box.add_widget(self._make_stale_row(doc_name, data))
+
+        if reviewed:
+            self._stale_box.add_widget(Label(
+                text="[color=ffaa33][b]⚑ Reviewed OK[/b][/color]",
+                markup=True,
+                size_hint=(1, None),
+                height=22,
+                halign="left",
+                font_size="11sp",
+            ))
+            for doc_name, data in reviewed.items():
+                self._stale_box.add_widget(self._make_reviewed_row(doc_name, data))
 
         # Strip the flagged-docs table from STATUS.md — we render that above.
         # Keep open tasks and recent commits.
@@ -126,6 +141,25 @@ class DetailPane(BoxLayout):
             row.add_widget(reason_lbl)
 
         row.height = 24 + (20 if reason else 0)
+        return row
+
+    def _make_reviewed_row(self, doc_name: str, data: dict) -> BoxLayout:
+        section = (data.get("affected_section") or "").strip()
+
+        row = BoxLayout(orientation="vertical", size_hint=(1, None), padding=(6, 2), spacing=1)
+
+        name_text = f"[color=ffaa33]⚑[/color]  [b]{doc_name}[/b]"
+        if section and section not in ("unknown", "—"):
+            name_text += f"  [color=888888]({section})[/color]"
+
+        name_lbl = Label(
+            text=name_text, markup=True,
+            size_hint=(1, None), height=22,
+            halign="left", font_size="12sp",
+        )
+        name_lbl.bind(size=lambda lbl, v: setattr(lbl, "text_size", v))
+        row.add_widget(name_lbl)
+        row.height = 24
         return row
 
 

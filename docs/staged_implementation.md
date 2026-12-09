@@ -34,7 +34,7 @@ Run the prototype against real (or representative) data with all writes and side
 - [ ] The dry-run log shows the expected actions (would write, would flash, would trade) without executing them.
 - [ ] No unhandled exceptions on the representative dataset.
 
-**Librarian action:** Logs the dry-run result in STATUS.md if the engineer runs `librarian log-stage <project> <plan_doc> 2`.
+**Librarian action:** None automated. The engineer ticks the checklist items and updates the `**Status:**` line in the plan doc; Librarian scans for it on the next `librarian index`.
 
 ---
 
@@ -59,7 +59,7 @@ Integrate the new code into a copy (branch or backup) of the main codebase.
 - [ ] The copy runs end-to-end without errors.
 - [ ] A diff of the copy vs main is reviewed by the engineer.
 
-**Librarian action:** Can draft the integration diff using `librarian draft-update <plan_doc> --stage 4`. The engineer reviews the diff before applying it.
+**Librarian action:** Can draft a doc update using `librarian draft-update <project> <doc>`. The engineer reviews the diff with `librarian apply-patch` / `revert-patch`.
 
 ---
 

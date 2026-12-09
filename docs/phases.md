@@ -231,6 +231,23 @@ Clicking a project card opens a detail pane showing the project's STATUS.md cont
 
 ---
 
+---
+
+## Post-phase additions (beyond original scope)
+
+Features built after all 10 phases were complete:
+
+| Feature | Added | Description |
+|---|---|---|
+| Python source indexing | 2026-12-08 | `librarian/py_indexer.py` — AST docstring extraction for `.py` files; no LLM, cached in `index.db` with `doc_type="source"` |
+| Sub-nightly scheduling | 2026-12-08 | `librarian install-watch --interval N` — systemd timer at 15 or 60 min instead of nightly |
+| Dashboard schedule button | 2026-12-08 | Kivy header button: 15 min / 60 min / Nightly / Off; calls `install-watch` in background thread |
+| Free-workers bridge | 2026-12-09 | `_try_fw_summarise()` in `summariser.py` — routes summaries to fw CLI (P1: Groq/local only) with Ollama fallback; enabled via `USE_FREE_WORKERS=1` |
+| Dashboard workers toggle | 2026-12-09 | ⚡ Workers On/Off button in header; persists to `~/.config/librarian/settings.json` |
+| Desktop launcher installer | 2026-12-09 | `librarian install-desktop` — creates `~/.local/share/applications/librarian-dashboard.desktop` using the installed binary path |
+
+---
+
 ## Deferreds (not in scope for initial build)
 
 - `librarian watch` — continuous file-watcher daemon (use git hook for now)

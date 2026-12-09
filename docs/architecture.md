@@ -20,9 +20,16 @@ The existing `Local LLM Assistant Plan for Claude.md` covers the LLM client, chu
     watcher.py                      ← git hook installer / change consumer
     indexer.py                      ← per-project index builder
     doc_mapper.py                   ← file → doc dependency lookup
-    summariser.py                   ← Ollama client wrapper
+    summariser.py                   ← Ollama summaries + optional fw CLI bridge
+    py_indexer.py                   ← AST docstring extraction for .py files
     rules_tracker.py                ← memory/rules doc extraction
+    staleness.py                    ← stale-doc detection, patch apply/revert
+    scaffolding.py                  ← new-project scaffold (add-project)
+    stage_tracker.py                ← plan-doc stage progress scanner
+    startup.py                      ← shared startup helpers
+    mcp_server.py                   ← MCP server entry point
     cli.py                          ← `librarian` CLI
+    gui/                            ← Kivy dashboard (librarian dashboard)
   config/
     projects.toml                   ← one entry per monitored project
   logs/
@@ -87,25 +94,29 @@ git commit
     │
     ▼
 .git/hooks/post-commit  (installed by: librarian install-hooks)
-    │  writes changed file list to .llm_index/pending_changes.json
+    │  calls: librarian post-commit <project> <hash>
     ▼
-librarian process-changes <project>
+watcher.py / process_commit()
     │
     ├─► doc_mapper.py
-    │       reads INDEX.md "Update when editing" column
+    │       reads "Update when editing" column from INDEX.md / index.db
     │       returns: list of docs that may be stale
     │
-    ├─► summariser.py  (Ollama qwen3:4b-instruct)
-    │       re-summarises changed source files (1–2 sentence summaries)
-    │       re-summarises changed doc sections
+    ├─► logs/changes.jsonl  ← append commit entry
     │
-    ├─► indexer.py
-    │       updates index.db entries for changed files
-    │       regenerates INDEX.md
-    │
-    └─► STATUS.md
+    └─► .llm_index/STATUS.md + flagged_docs.json
             appends: commit hash, timestamp, changed files, stale docs flagged
-            (Claude reads this at session start)
+            (Claude reads STATUS.md at session start)
+
+librarian index <project>  (run on demand or by systemd timer)
+    │
+    ├─► summariser.py  (Ollama qwen3:4b-instruct, or fw CLI if USE_FREE_WORKERS=1)
+    │       summarises each doc (1–2 sentences); result cached in index.db
+    │
+    ├─► py_indexer.py  (AST; no LLM)
+    │       extracts module/class/function docstrings from .py files
+    │
+    └─► .llm_index/INDEX.md  ← regenerated
 ```
 
 ---
@@ -115,10 +126,12 @@ librarian process-changes <project>
 | Task | Model | Why |
 |---|---|---|
 | Short summaries (1–2 sentences) | qwen3:4b-instruct (2.5 GB) | Fits in VRAM with room to spare; fast |
+| Short summaries via free-tier API | fw CLI (`summarise` task, P1 sensitivity) | Optional; set `USE_FREE_WORKERS=1` or toggle in dashboard — Groq/local only, never Gemini |
 | Complex reasoning (e.g. determine which docs cover a changed module) | llama3.1:8b (4.9 GB) | Larger context window for multi-file analysis |
 | Embeddings | nomic-embed-text via Ollama | CPU-only; frees GPU for chat model |
+| Python source summaries | AST docstring extraction (`py_indexer.py`) | No LLM; stdlib only; zero cost |
 
-The 4b model is the default. The 8b model is used only for the initial "which docs are affected by this module?" analysis when setting up a new project. After that, the mapping is stored in the index and only needs cheap updates.
+The 4b model is the default for Ollama summaries. The free-workers bridge tries the fw CLI first (when enabled) and falls back to Ollama silently on any failure. The 8b model is used only for the initial doc-to-code mapping setup.
 
 ---
 

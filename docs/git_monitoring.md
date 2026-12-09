@@ -17,25 +17,29 @@ librarian install-hooks --all        # installs for all projects in projects.tom
 
 The installed hook is a minimal shell script that calls back into Librarian:
 
-```bash
-#!/bin/bash
+```sh
+#!/bin/sh
 # .git/hooks/post-commit — installed by Librarian; do not edit
 LIBRARIAN_PROJECT="Stock"
-python -m librarian.watcher post-commit "$LIBRARIAN_PROJECT" "$(git rev-parse HEAD)"
+"/path/to/librarian" post-commit "$LIBRARIAN_PROJECT" "$(git rev-parse HEAD)" \
+    || echo "[librarian] hook failed — check ~/.librarian/errors.log" >&2
+exit 0
 ```
 
-If Librarian is not running or errors, the hook exits 0 (non-blocking) and logs the failure to `~/.librarian/errors.log`.
+The path to the `librarian` binary is resolved at install time via `shutil.which("librarian")`, so the hook works for pip, pipx, and dev-venv installs equally. On Windows/MSYS2 the path is converted to POSIX form (`/c/Users/…`).
+
+If Librarian errors, the hook exits 0 (non-blocking) and prints to stderr.
 
 ---
 
 ## Change detection
 
-`watcher.py` on a post-commit call:
+`watcher.py` on a post-commit call (`librarian post-commit <project> <hash>`):
 
 1. Runs `git diff --name-only HEAD~1 HEAD` to get changed paths.
-2. Writes `{commit, timestamp, changed_files}` to `.llm_index/pending_changes.jsonl`.
-3. Calls `doc_mapper.py` to look up stale docs.
-4. Appends a row to `.llm_index/STATUS.md`.
+2. Looks up stale docs via `doc_mapper.py`.
+3. Writes the commit entry to `logs/changes.jsonl`.
+4. Appends a row to `.llm_index/STATUS.md` and updates `flagged_docs.json`.
 
 **All of this is fast and synchronous** — no LLM call, no network. The hook returns in under a second.
 

@@ -35,3 +35,9 @@ name = "free-workers"
 path = "/home/benbrandwood/Documents/dev/free-workers"
 docs_dir = "docs"
 watch = true
+
+[[project]]
+name = "rain guage"
+path = "/home/benbrandwood/Documents/dev/Gaetano/rain guage"
+docs_dir = "docs"
+watch = true

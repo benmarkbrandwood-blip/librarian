@@ -21,12 +21,13 @@ class DetailPane(BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(orientation="vertical", padding=(8, 4), spacing=6, **kwargs)
         self._header = Label(
-            text="[b]Select a project[/b]",
+            text="[b]Select a project[/b]  [color=666666]← click a project name[/color]",
             markup=True,
             size_hint=(1, None),
             height=28,
             halign="left",
         )
+        self._header.bind(size=lambda lbl, v: setattr(lbl, "text_size", v))
         self.add_widget(self._header)
 
         # Stale-docs section (fixed height, rebuilt on each project selection)

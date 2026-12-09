@@ -740,7 +740,7 @@ def build_index(
         summary = _get_cached_summary(con, str(md_file), h)
         if summary is None:
             print(f"  summarising {name}…", flush=True)
-            summary = summarise_doc(client, name, content)
+            summary = summarise_doc(client, name, content, file_path=md_file)
             _cache_summary(con, str(md_file), h, doc_type, summary)
 
         entry = {"name": name, "path": md_file, "summary": summary, "doc_type": doc_type}

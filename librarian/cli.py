@@ -564,6 +564,56 @@ def cmd_init(args: list[str]) -> None:
     print("[librarian] init complete. Run 'librarian add-project <path>' to add your first project.")
 
 
+def cmd_install_desktop(args: list[str]) -> None:
+    """Install a desktop launcher for 'librarian dashboard' (Linux only).
+
+    Creates ~/.local/share/applications/librarian-dashboard.desktop using the
+    currently-active librarian binary so the launcher works for pip, pipx, or
+    dev installs equally.
+    """
+    import shutil
+    import subprocess
+
+    if sys.platform != "linux":
+        print("[librarian] install-desktop: only supported on Linux (XDG desktop)")
+        sys.exit(1)
+
+    librarian_exe = shutil.which("librarian")
+    if not librarian_exe:
+        print("[librarian] install-desktop: 'librarian' not found in PATH")
+        sys.exit(1)
+
+    desktop_dir = Path.home() / ".local" / "share" / "applications"
+    desktop_dir.mkdir(parents=True, exist_ok=True)
+    desktop_path = desktop_dir / "librarian-dashboard.desktop"
+
+    content = (
+        "[Desktop Entry]\n"
+        "Version=1.0\n"
+        "Type=Application\n"
+        "Name=Librarian\n"
+        "Comment=Documentation index dashboard\n"
+        f"Exec={librarian_exe} dashboard\n"
+        "Icon=accessories-text-editor\n"
+        "Terminal=false\n"
+        "Categories=Development;Utility;\n"
+        "StartupNotify=true\n"
+    )
+    desktop_path.write_text(content, encoding="utf-8")
+    print(f"[librarian] Created {desktop_path}")
+
+    # Refresh the desktop database so the launcher appears immediately
+    for tool in ("update-desktop-database", "xdg-desktop-menu"):
+        if shutil.which(tool):
+            try:
+                subprocess.run([tool, str(desktop_dir)], capture_output=True, timeout=10)
+            except Exception:
+                pass
+            break
+
+    print("[librarian] Launcher installed — look for 'Librarian' in your application menu.")
+
+
 def cmd_post_commit(args: list[str]) -> None:
     """Called by the git post-commit hook: librarian post-commit <project> <hash>."""
     if len(args) < 2:
@@ -587,8 +637,8 @@ def main() -> None:
     if not args:
         print("Usage: librarian <command> [args]")
         print("Commands: status, init, doctor, add-project, install-hooks, install-watch,")
-        print("          uninstall-watch, index, post-commit, check-docs, draft-update,")
-        print("          apply-patch, revert-patch, track-stages, mcp-serve, dashboard")
+        print("          uninstall-watch, install-desktop, index, post-commit, check-docs,")
+        print("          draft-update, apply-patch, revert-patch, track-stages, mcp-serve, dashboard")
         sys.exit(1)
 
     command = args[0]
@@ -611,6 +661,7 @@ def main() -> None:
         "mcp-serve": cmd_mcp_serve,
         "track-stages": cmd_track_stages,
         "dashboard": cmd_dashboard,
+        "install-desktop": cmd_install_desktop,
     }
 
     if command in commands:

@@ -57,6 +57,9 @@ librarian add-project /path/to/your/project
 
 # 4. Install git hooks
 librarian install-hooks --all
+
+# 5. (Optional) Add a desktop launcher
+librarian install-desktop
 ```
 
 **Windows** (run in PowerShell or Command Prompt)
@@ -119,6 +122,9 @@ librarian revert-patch Stock databases.md
 
 # Show open tasks from staged implementation plans
 librarian track-stages Stock
+
+# Install a desktop launcher (Linux only — adds to application menu)
+librarian install-desktop
 
 # Start the MCP server (use with Claude's MCP config)
 librarian mcp-serve

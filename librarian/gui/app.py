@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 
@@ -30,6 +31,24 @@ from librarian.client import OllamaClient
 _POLL_INTERVAL = 30  # seconds
 
 _TIMER_FILE = Path.home() / ".config" / "systemd" / "user" / "librarian-watch.timer"
+_SETTINGS_FILE = Path.home() / ".config" / "librarian" / "settings.json"
+
+
+def _read_settings() -> dict:
+    try:
+        return json.loads(_SETTINGS_FILE.read_text())
+    except Exception:
+        return {}
+
+
+def _write_settings(data: dict) -> None:
+    _SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        existing = json.loads(_SETTINGS_FILE.read_text()) if _SETTINGS_FILE.exists() else {}
+    except Exception:
+        existing = {}
+    existing.update(data)
+    _SETTINGS_FILE.write_text(json.dumps(existing, indent=2))
 
 
 def _timer_state() -> str:
@@ -76,29 +95,50 @@ class DashboardLayout(BoxLayout):
         self._ollama = ollama_client
         self._on_remove_project = on_remove or (lambda name: None)
 
+        # Apply saved workers setting at startup
+        workers_on = _read_settings().get("use_free_workers", False)
+        if workers_on:
+            os.environ["USE_FREE_WORKERS"] = "1"
+        else:
+            os.environ.pop("USE_FREE_WORKERS", None)
+
         # Header bar
         header = BoxLayout(orientation="horizontal", size_hint=(1, None), height=36,
-                           padding=(8, 4), spacing=8)
-        header.add_widget(Label(
+                           padding=(8, 4), spacing=6)
+        title_lbl = Label(
             text="[b]Librarian[/b]",
             markup=True,
-            size_hint=(0.4, 1),
+            size_hint=(0.26, 1),
             halign="left",
-        ))
+        )
+        title_lbl.bind(size=lambda lbl, v: setattr(lbl, "text_size", v))
+        header.add_widget(title_lbl)
+
         self._schedule_btn = Button(
             text=f"⏱ {_timer_state()}",
-            size_hint=(0.25, 0.85),
+            size_hint=(0.22, 0.85),
             font_size="12sp",
             background_color=(0.2, 0.3, 0.5, 1),
         )
         self._schedule_btn.bind(on_press=self._show_schedule_dialog)
         header.add_widget(self._schedule_btn)
+
+        self._workers_btn = Button(
+            text="⚡ Workers On" if workers_on else "⚡ Workers Off",
+            size_hint=(0.22, 0.85),
+            font_size="12sp",
+            background_color=(0.15, 0.4, 0.2, 1) if workers_on else (0.25, 0.2, 0.2, 1),
+        )
+        self._workers_btn.bind(on_press=self._toggle_workers)
+        header.add_widget(self._workers_btn)
+
         self._ollama_label = Label(
             text="",
             markup=True,
-            size_hint=(0.35, 1),
+            size_hint=(0.30, 1),
             halign="right",
         )
+        self._ollama_label.bind(size=lambda lbl, v: setattr(lbl, "text_size", v))
         header.add_widget(self._ollama_label)
         self.add_widget(header)
 
@@ -107,13 +147,15 @@ class DashboardLayout(BoxLayout):
 
         # Left panel — project cards + drop hint
         left = BoxLayout(orientation="vertical", size_hint=(0.35, 1), padding=8, spacing=6)
-        left.add_widget(Label(
+        projects_lbl = Label(
             text="[b]Projects[/b]",
             markup=True,
             size_hint=(1, None),
-            height=32,
+            height=28,
             halign="left",
-        ))
+        )
+        projects_lbl.bind(size=lambda lbl, v: setattr(lbl, "text_size", v))
+        left.add_widget(projects_lbl)
 
         self._card_scroll = ScrollView(size_hint=(1, 1))
         self._card_box = BoxLayout(orientation="vertical", spacing=4,
@@ -137,13 +179,15 @@ class DashboardLayout(BoxLayout):
         self._detail = DetailPane(size_hint=(1, 0.65))
         right.add_widget(self._detail)
 
-        right.add_widget(Label(
+        activity_lbl = Label(
             text="[b]Recent activity[/b]",
             markup=True,
             size_hint=(1, None),
             height=28,
             halign="left",
-        ))
+        )
+        activity_lbl.bind(size=lambda lbl, v: setattr(lbl, "text_size", v))
+        right.add_widget(activity_lbl)
 
         self._feed_scroll = ScrollView(size_hint=(1, 0.35))
         self._feed_box = BoxLayout(orientation="vertical", spacing=2,
@@ -188,6 +232,16 @@ class DashboardLayout(BoxLayout):
 
     def _update_schedule_btn(self) -> None:
         self._schedule_btn.text = f"⏱ {_timer_state()}"
+
+    def _toggle_workers(self, *_) -> None:
+        enabled = not bool(os.environ.get("USE_FREE_WORKERS"))
+        if enabled:
+            os.environ["USE_FREE_WORKERS"] = "1"
+        else:
+            os.environ.pop("USE_FREE_WORKERS", None)
+        _write_settings({"use_free_workers": enabled})
+        self._workers_btn.text = "⚡ Workers On" if enabled else "⚡ Workers Off"
+        self._workers_btn.background_color = (0.15, 0.4, 0.2, 1) if enabled else (0.25, 0.2, 0.2, 1)
 
     def refresh(self, *_):
         self._refresh_ollama_status()

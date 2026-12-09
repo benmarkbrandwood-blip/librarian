@@ -40,27 +40,31 @@ class ProjectCard(BoxLayout):
         name_btn = Button(
             text=f"[b]{self._name}[/b]  {watching}",
             markup=True,
-            size_hint=(0.40, 1),
+            size_hint=(0.42, 1),
             halign="left",
-            background_color=(0.15, 0.15, 0.2, 1),
+            background_color=(0.15, 0.15, 0.22, 1),
+            font_size="12sp",
         )
         name_btn.bind(on_release=self._pressed)
+        # Bind text_size so halign actually clips/aligns within the button
+        name_btn.bind(size=lambda btn, v: setattr(btn, "text_size", (v[0] - 8, v[1])))
         self.add_widget(name_btn)
 
         info = Label(
-            text=f"{stale_text}\n[color=aaaaaa]{docs} docs  {last_str}[/color]",
+            text=f"{stale_text}\n[color=888888]{docs} docs  {last_str}[/color]",
             markup=True,
-            size_hint=(0.36, 1),
+            size_hint=(0.34, 1),
             halign="left",
-            font_size="11sp",
+            font_size="10sp",
         )
+        info.bind(size=lambda lbl, v: setattr(lbl, "text_size", v))
         self.add_widget(info)
 
         self._index_btn = Button(
             text="Index",
             size_hint=(0.13, 1),
             font_size="10sp",
-            background_color=(0.2, 0.3, 0.5, 1),
+            background_color=(0.2, 0.35, 0.55, 1),
         )
         self._index_btn.bind(on_release=self._index_pressed)
         self.add_widget(self._index_btn)
@@ -68,8 +72,8 @@ class ProjectCard(BoxLayout):
         remove_btn = Button(
             text="✕",
             size_hint=(0.11, 1),
-            font_size="12sp",
-            background_color=(0.5, 0.15, 0.15, 1),
+            font_size="11sp",
+            background_color=(0.45, 0.12, 0.12, 1),
         )
         remove_btn.bind(on_release=self._remove_pressed)
         self.add_widget(remove_btn)

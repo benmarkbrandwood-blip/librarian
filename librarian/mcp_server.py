@@ -14,8 +14,9 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-_LIBRARIAN_ROOT = Path(__file__).parent.parent
-_DEFAULT_PROJECTS = _LIBRARIAN_ROOT / "config" / "projects.toml"
+from librarian.config import config_files as _config_files
+
+_DEFAULT_PROJECTS, _DEFAULT_CONFIG = _config_files()
 
 server = MCPServer(
     "Librarian",
@@ -154,8 +155,8 @@ def get_chunk(project: str, path: str, start: int, end: int) -> str:
 
 @server.tool(description=(
     "Keyword search over doc summaries in a project. "
-    "Returns the top k docs whose summary or filename contains the query. "
-    "Use to find which docs cover a topic before reading them."
+    "Returns the top k docs whose summary or filename matches the query. "
+    "Supports multi-word queries. Use to find which docs cover a topic."
 ))
 def search(project: str, query: str, k: int = 5) -> str:
     try:
@@ -164,13 +165,15 @@ def search(project: str, query: str, k: int = 5) -> str:
         return f"Unknown project '{project}'."
     if not proj.index_db_path.exists():
         return f"No index database for '{project}'. Run: librarian index {project}"
+
+    words = re.findall(r"\w+", query.lower())
+    if not words:
+        return f"No results for '{query}' in '{project}'."
+
     con = sqlite3.connect(proj.index_db_path)
-    rows = con.execute(
-        "SELECT path, doc_type, summary FROM doc_summaries "
-        "WHERE lower(summary) LIKE lower(?) OR lower(path) LIKE lower(?) LIMIT ?",
-        (f"%{query}%", f"%{query}%", k),
-    ).fetchall()
+    rows = _fts_search(con, words, k) or _fallback_search(con, words, k)
     con.close()
+
     if not rows:
         return f"No results for '{query}' in '{project}'."
     lines = [f"# Search: '{query}' in {project}", ""]
@@ -179,6 +182,39 @@ def search(project: str, query: str, k: int = 5) -> str:
         lines.append((summary or "")[:300])
         lines.append("")
     return "\n".join(lines)
+
+
+def _fts_search(con: sqlite3.Connection, words: list[str], k: int):
+    """Try FTS5 in-memory search. Returns None if FTS5 unavailable."""
+    try:
+        mem = sqlite3.connect(":memory:")
+        mem.execute("CREATE VIRTUAL TABLE fts USING fts5(path, summary, doc_type)")
+        all_rows = con.execute(
+            "SELECT path, summary, doc_type FROM doc_summaries WHERE summary IS NOT NULL"
+        ).fetchall()
+        mem.executemany("INSERT INTO fts VALUES (?, ?, ?)", all_rows)
+        match_expr = " OR ".join(words)
+        result = mem.execute(
+            "SELECT path, doc_type, summary FROM fts WHERE fts MATCH ? ORDER BY rank LIMIT ?",
+            (match_expr, k),
+        ).fetchall()
+        mem.close()
+        return result
+    except (sqlite3.OperationalError, sqlite3.DatabaseError):
+        return None
+
+
+def _fallback_search(con: sqlite3.Connection, words: list[str], k: int):
+    """Per-word LIKE fallback when FTS5 is unavailable."""
+    # AND semantics: every word must appear in summary or path
+    clauses = " AND ".join(
+        ["(lower(summary) LIKE ? OR lower(path) LIKE ?)"] * len(words)
+    )
+    params = [v for w in words for v in (f"%{w}%", f"%{w}%")]
+    return con.execute(
+        f"SELECT path, doc_type, summary FROM doc_summaries WHERE {clauses} LIMIT ?",
+        (*params, k),
+    ).fetchall()
 
 
 @server.tool(description=(
@@ -198,7 +234,7 @@ def draft_update_tool(project: str, doc: str) -> str:
         return f"'{doc}' is not flagged in '{project}'. Run: librarian check-docs {project}"
     if "⚠⚠" not in flagged[doc].get("status", ""):
         return f"'{doc}' is not marked Likely stale (status: {flagged[doc].get('status')}). Run check-docs first."
-    client = OllamaClient(config_path=str(_LIBRARIAN_ROOT / "config" / "librarian.toml"))
+    client = OllamaClient(config_path=str(_DEFAULT_CONFIG))
     proposed_path = draft_update(proj, client, doc)
     return f"Draft written: {proposed_path}\nReview it, then run: librarian apply-patch {project} {doc}"
 

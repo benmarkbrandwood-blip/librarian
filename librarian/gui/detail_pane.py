@@ -7,7 +7,7 @@ from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
 
 from librarian.registry import ProjectConfig
-from librarian.staleness import load_flagged_docs
+from librarian.staleness import is_active_flag, load_flagged_docs
 
 
 _STATUS_COLORS = {
@@ -56,7 +56,7 @@ class DetailPane(BoxLayout):
         self.add_widget(scroll)
 
     def show_project(self, proj: ProjectConfig) -> None:
-        flagged = load_flagged_docs(proj)
+        flagged = {k: v for k, v in load_flagged_docs(proj).items() if is_active_flag(v)}
 
         stale_count = len(flagged)
         self._header.text = (

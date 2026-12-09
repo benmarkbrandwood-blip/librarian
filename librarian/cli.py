@@ -12,9 +12,9 @@ from librarian.staleness import apply_patch, check_docs, draft_update, revert_pa
 from librarian.watcher import install_hook, process_commit
 
 
-_LIBRARIAN_ROOT = Path(__file__).parent.parent
-_DEFAULT_PROJECTS = _LIBRARIAN_ROOT / "config" / "projects.toml"
-_DEFAULT_CONFIG = _LIBRARIAN_ROOT / "config" / "librarian.toml"
+from librarian.config import config_files, init_config_dir
+
+_DEFAULT_PROJECTS, _DEFAULT_CONFIG = config_files()
 
 
 def cmd_status(args: list[str]) -> None:
@@ -222,7 +222,7 @@ def cmd_track_stages(args: list[str]) -> None:
             print(f"  {item['doc']} — Stage {item['stage']} complete")
 
 
-_REQUIRED_MODELS = ["qwen3:4b-instruct", "nomic-embed-text"]
+_REQUIRED_MODELS = ["qwen3:4b-instruct"]
 
 _INSTALL_INSTRUCTIONS = """\
 Librarian requires the following external dependencies (not installed by pip):
@@ -231,9 +231,8 @@ Librarian requires the following external dependencies (not installed by pip):
   Git            https://git-scm.com/downloads  (Git for Windows includes sh, needed for hooks)
   Ollama         https://ollama.com/download
 
-After installing Ollama, pull the required models:
+After installing Ollama, pull the required model:
   ollama pull qwen3:4b-instruct
-  ollama pull nomic-embed-text
 
 Then start the server (or enable the system service):
   ollama serve
@@ -304,11 +303,19 @@ def cmd_doctor(args: list[str]) -> None:
         for model in _REQUIRED_MODELS:
             print(f"  SKIP  model {model} — Ollama server not running")
 
-    # projects.toml
-    if _DEFAULT_PROJECTS.exists():
-        print(f"  OK    projects.toml found at {_DEFAULT_PROJECTS}")
+    # config paths (resolved at startup — show source)
+    import os as _os
+    if _os.environ.get("LIBRARIAN_HOME"):
+        _cfg_src = "LIBRARIAN_HOME"
+    elif _DEFAULT_PROJECTS.exists() and str(_DEFAULT_PROJECTS).startswith(str(Path.home())):
+        _cfg_src = "~/.config/librarian"
     else:
-        print(f"  WARN  no projects.toml at {_DEFAULT_PROJECTS}  →  run: librarian init")
+        _cfg_src = "package default"
+    if _DEFAULT_PROJECTS.exists():
+        print(f"  OK    projects.toml  [{_cfg_src}]  {_DEFAULT_PROJECTS}")
+    else:
+        print(f"  WARN  no projects.toml  →  run: librarian init")
+        print(f"        will create at: {init_config_dir() / 'projects.toml'}")
 
     # MCP package
     try:
@@ -541,11 +548,11 @@ def cmd_init(args: list[str]) -> None:
     # Run doctor checks
     cmd_doctor([])
 
-    # Create default projects.toml if missing
-    config_dir = _DEFAULT_PROJECTS.parent
-    config_dir.mkdir(exist_ok=True)
-    if not _DEFAULT_PROJECTS.exists():
-        _DEFAULT_PROJECTS.write_text(
+    # Create default projects.toml in the user config directory
+    target = init_config_dir() / "projects.toml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        target.write_text(
             "# Librarian project registry\n"
             "# Add projects here using [[project]] sections.\n"
             "# Example:\n"
@@ -557,9 +564,9 @@ def cmd_init(args: list[str]) -> None:
             '# watch = true\n',
             encoding="utf-8",
         )
-        print(f"[librarian] Created {_DEFAULT_PROJECTS}")
+        print(f"[librarian] Created {target}")
     else:
-        print(f"[librarian] {_DEFAULT_PROJECTS} already exists")
+        print(f"[librarian] {target} already exists")
 
     print("[librarian] init complete. Run 'librarian add-project <path>' to add your first project.")
 

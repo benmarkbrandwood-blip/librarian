@@ -11,7 +11,7 @@ from pathlib import Path
 
 from librarian.doc_mapper import parse_index, find_stale_docs
 from librarian.registry import ProjectConfig
-from librarian.staleness import flag_doc, load_flagged_docs, save_flagged_docs
+from librarian.staleness import flag_doc, is_active_flag, load_flagged_docs, save_flagged_docs
 
 
 _EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -102,7 +102,7 @@ def _regenerate_status_md(project: ProjectConfig) -> None:
     """Rewrite STATUS.md from open tasks + flagged_docs.json + pending_changes.jsonl."""
     from librarian.stage_tracker import scan_plan_docs
 
-    flagged = load_flagged_docs(project)
+    flagged = {k: v for k, v in load_flagged_docs(project).items() if is_active_flag(v)}
 
     pending_path = project.llm_index_path / "pending_changes.jsonl"
     commits: list[dict] = []

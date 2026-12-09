@@ -833,7 +833,7 @@ def build_index(
 
 
 def _read_stale_flags(project: ProjectConfig) -> dict[str, str]:
-    """Read doc stale statuses from flagged_docs.json."""
-    from librarian.staleness import load_flagged_docs
+    """Read active (non-reviewed_ok) doc stale statuses from flagged_docs.json."""
+    from librarian.staleness import is_active_flag, load_flagged_docs
     flagged = load_flagged_docs(project)
-    return {doc: data["status"] for doc, data in flagged.items()}
+    return {doc: data["status"] for doc, data in flagged.items() if is_active_flag(data)}

@@ -182,10 +182,41 @@ def test_check_docs_clears_flag_when_no_update_needed(fixture_project_path):
 
     results = check_docs(proj, mock_client)
 
-    assert results[0]["status"] == "cleared"
-    # Flag should be gone entirely — correct docs don't require a doc edit to clear
+    assert results[0]["status"] == "reviewed_ok"
+    # Flag stays as reviewed_ok (audit trail); a future commit will re-open it
     flagged = load_flagged_docs(proj)
-    assert "schema.md" not in flagged
+    assert flagged["schema.md"]["status"] == "reviewed_ok"
+    assert "reviewed_at" in flagged["schema.md"]
+    assert flagged["schema.md"]["commits"] == {}
+
+
+def test_reviewed_ok_reopens_on_new_commit(fixture_project_path):
+    """A reviewed_ok doc re-opens to ⚠ Review when a new commit touches its mapped files."""
+    proj = _make_project(fixture_project_path)
+    # Seed a reviewed_ok entry directly
+    save_flagged_docs(proj, {
+        "schema.md": {
+            "status": "reviewed_ok",
+            "commits": {},
+            "first_flagged": "2026-12-01T00:00:00+00:00",
+            "reviewed_at": "2026-12-02T00:00:00+00:00",
+            "reviewed_commits": ["abc1234"],
+            "last_checked": None, "affected_section": None, "reason": None, "patch_path": None,
+        }
+    })
+    new_commit = _commit_change(
+        fixture_project_path,
+        "src/feeds/widget_store.py",
+        "# new change\n",
+        "new change",
+    )
+    flag_doc(proj, "schema.md", new_commit, ["src/feeds/widget_store.py"])
+
+    flagged = load_flagged_docs(proj)
+    assert flagged["schema.md"]["status"] == "⚠ Review"
+    # Only the new commit should be in commits — old ones were reset
+    assert new_commit in flagged["schema.md"]["commits"]
+    assert len(flagged["schema.md"]["commits"]) == 1
 
 
 def test_check_docs_skips_already_likely_stale(fixture_project_path):

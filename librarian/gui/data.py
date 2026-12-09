@@ -11,12 +11,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from librarian.registry import ProjectConfig, Registry
-from librarian.staleness import load_flagged_docs
+from librarian.staleness import is_active_flag, load_flagged_docs
 
 
 def stale_count(proj: ProjectConfig) -> int:
-    """Number of docs currently flagged ⚠ or ⚠⚠."""
-    return len(load_flagged_docs(proj))
+    """Number of docs currently flagged ⚠ or ⚠⚠ (excludes reviewed_ok)."""
+    return sum(1 for v in load_flagged_docs(proj).values() if is_active_flag(v))
 
 
 def doc_count(proj: ProjectConfig) -> int:

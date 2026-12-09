@@ -14,6 +14,13 @@ from librarian.registry import ProjectConfig
 
 _PATCHES_DIR = "patches"
 
+_ACTIVE_STATUSES = {"⚠ Review", "⚠⚠ Likely stale"}
+
+
+def is_active_flag(entry: dict) -> bool:
+    """True if the entry represents a currently-open staleness issue."""
+    return entry.get("status") in _ACTIVE_STATUSES
+
 
 # ---------------------------------------------------------------------------
 # flagged_docs.json — source of truth for stale state
@@ -53,7 +60,12 @@ def flag_doc(project: ProjectConfig, doc_name: str, commit_hash: str, files: lis
             "patch_path": None,
         }
 
-    if flagged[doc_name]["status"] != "⚠⚠ Likely stale":
+    existing_status = flagged[doc_name].get("status")
+    if existing_status == "reviewed_ok":
+        # New commit after a clean review — reopen and start fresh
+        flagged[doc_name]["status"] = "⚠ Review"
+        flagged[doc_name]["commits"] = {}
+    elif existing_status != "⚠⚠ Likely stale":
         flagged[doc_name]["status"] = "⚠ Review"
 
     flagged[doc_name]["commits"][commit_hash] = files
@@ -108,7 +120,7 @@ def check_doc(
     )
     response = client.chat(prompt, temperature=0.0, max_tokens=256)
 
-    is_stale = "LIKELY_STALE" in response
+    is_stale = bool(re.search(r"^STATUS:\s*LIKELY_STALE\b", response, re.M))
 
     section = "unknown"
     m = re.search(r"SECTION:\s*(.+)", response)
@@ -161,10 +173,15 @@ def check_docs(project: ProjectConfig, client: OllamaClient) -> list[dict]:
             flagged[doc_name]["reason"] = reason
             new_status = "⚠⚠ Likely stale"
         else:
-            # Doc is already correct — remove entirely rather than leaving a
-            # "Reviewed: OK" entry that would never clear on its own.
-            del flagged[doc_name]
-            new_status = "cleared"
+            # Preserve audit trail: record the OK verdict with its evidence
+            # so the next commit that touches mapped files re-opens the flag.
+            flagged[doc_name].update({
+                "status": "reviewed_ok",
+                "reviewed_at": now,
+                "reviewed_commits": list(flag_data.get("commits", {}).keys()),
+                "commits": {},
+            })
+            new_status = "reviewed_ok"
 
         results.append({
             "doc_name": doc_name,

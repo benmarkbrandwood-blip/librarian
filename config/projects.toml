@@ -41,3 +41,9 @@ name = "rain guage"
 path = "/home/benbrandwood/Documents/dev/Gaetano/rain guage"
 docs_dir = "docs"
 watch = true
+
+[[project]]
+name = "paper reviews"
+path = "/home/benbrandwood/Documents/Projects/paper reviews"
+docs_dir = "docs"
+watch = true
